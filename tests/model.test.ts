@@ -1,0 +1,324 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  activeAwards,
+  activePeople,
+  applyAction,
+  eligibility,
+  initialState,
+  parseBackup,
+  preflight,
+  remainingUnits,
+  yearsAt,
+  type Action,
+  type State,
+} from "../src/model.ts";
+import { publicState } from "../src/store.ts";
+function fixture(): State {
+  return {
+    ...initialState(),
+    date: "2026-11-05",
+    duration: 3,
+    people: [
+      { id: "A", name: "Senior A", joined: "2020-01-01", present: true },
+      { id: "B", name: "Senior B", joined: "2021-11-05", present: true },
+      { id: "C", name: "Senior C", joined: "2021-01-01", present: true },
+      { id: "D", name: "Mid D", joined: "2023-11-05", present: true },
+      { id: "E", name: "New E", joined: "2026-01-01", present: true },
+    ],
+    gifts: [
+      {
+        id: "common",
+        name: "Rice cooker",
+        quantity: 1,
+        minYears: 0,
+        photo: "",
+      },
+      { id: "senior", name: "TV", quantity: 3, minYears: 5, photo: "" },
+    ],
+  };
+}
+let now = 1_800_000_000_000;
+function act(s: State, action: Action, index = 0) {
+  now += 4000;
+  return applyAction(s, action, now, () => index);
+}
+function start() {
+  return act(fixture(), { type: "start" });
+}
+function selectGift(s: State, index = 0) {
+  return act(act(s, { type: "spin-gift" }, index), { type: "settle" });
+}
+function candidate(s: State, index = 0) {
+  return act(act(s, { type: "spin-name" }, index), { type: "settle" });
+}
+function award(s: State, giftIndex = 0, personIndex = 0) {
+  return act(candidate(selectGift(s, giftIndex), personIndex), {
+    type: "confirm",
+  });
+}
+
+test("tenure boundaries are exact calendar dates, without rounding", () => {
+  assert.equal(yearsAt("2023-11-05", "2026-11-05"), 3);
+  assert.equal(yearsAt("2023-11-06", "2026-11-05"), 2);
+  assert.equal(yearsAt("2021-11-05", "2026-11-05"), 5);
+  assert.equal(yearsAt("2021-11-06", "2026-11-05"), 4);
+  assert.equal(yearsAt("2024-02-29", "2025-02-28"), 0);
+  assert.equal(yearsAt("2024-02-29", "2025-03-01"), 1);
+});
+test("all gift units participate equally; repeated gifts remain distinct", () => {
+  const s = start(),
+    units = remainingUnits(s);
+  assert.equal(units.length, 4);
+  assert.deepEqual(
+    units.map((u) => u.unitId),
+    ["common:1", "senior:1", "senior:2", "senior:3"],
+  );
+  for (let i = 0; i < units.length; i++)
+    assert.equal(selectGift(s, i).round.unit?.unitId, units[i].unitId);
+});
+test("senior winning common gift leaves restricted surplus that becomes general only when group empty", () => {
+  let s = award(start());
+  assert.equal(s.awards[0].personId, "A");
+  s = act(s, { type: "next" });
+  s = selectGift(s);
+  assert.equal(eligibility(s, s.round.unit!).people.length, 2);
+  assert.equal(eligibility(s, s.round.unit!).fallback, false);
+  s = act(candidate(s), { type: "confirm" });
+  s = act(s, { type: "next" });
+  s = award(s);
+  s = act(s, { type: "next" });
+  s = selectGift(s);
+  const eligible = eligibility(s, s.round.unit!);
+  assert.equal(eligible.effectiveMin, 0);
+  assert.deepEqual(
+    eligible.people.map((p) => p.id),
+    ["D", "E"],
+  );
+  s = act(candidate(s, 1), { type: "confirm" });
+  assert.equal(s.awards.at(-1)?.personId, "E");
+  s = act(s, { type: "next" });
+  assert.equal(s.status, "finished");
+  assert.equal(activePeople(s).length, 1);
+});
+test("five-year employees are eligible for three-year gifts", () => {
+  const s = start();
+  const unit = { ...s.gifts[0], minYears: 3 as const, unitId: "example" };
+  assert.deepEqual(
+    eligibility(s, unit).people.map((p) => p.id),
+    ["A", "B", "C", "D"],
+  );
+});
+test("empty five-year category falls directly to general, not to three-year group", () => {
+  const s = start();
+  s.people = s.people.filter((p) => ["D", "E"].includes(p.id));
+  assert.deepEqual(
+    eligibility(s, { ...s.gifts[1], unitId: "senior:1" }).people.map(
+      (p) => p.id,
+    ),
+    ["D", "E"],
+  );
+});
+test("absent candidate consumes no unit, removes person, and re-evaluates fallback for same gift", () => {
+  let s = start();
+  s.people = [s.people[0], s.people[4]];
+  s = candidate(selectGift(s, 1));
+  const unit = s.round.unit?.unitId;
+  s = act(s, {
+    type: "absent",
+    reason: "Tidak merespons tiga kali panggilan.",
+  });
+  assert.equal(remainingUnits(s).length, 4);
+  assert.equal(s.round.unit?.unitId, unit);
+  assert.equal(s.round.phase, "gift-ready");
+  assert.equal(eligibility(s, s.round.unit!).fallback, true);
+  s = candidate(s);
+  assert.equal(s.round.personId, "E");
+});
+test("confirm once only; duplicate actions cannot double-award or consume extra stock", () => {
+  const s = award(start());
+  assert.throws(() => act(s, { type: "confirm" }), /kandidat/);
+  assert.equal(activeAwards(s).length, 1);
+  assert.equal(remainingUnits(s).length, 3);
+  assert.equal(activePeople(s).length, 4);
+});
+test("spins cannot be settled early, reselected, or modified while in progress", () => {
+  const s = act(start(), { type: "spin-gift" });
+  assert.throws(
+    () => applyAction(s, { type: "settle" }, s.round.spinEndsAt! - 1),
+    /berlangsung/,
+  );
+  assert.throws(() => act(s, { type: "spin-gift" }), /belum selesai/);
+  assert.throws(
+    () =>
+      act(s, {
+        type: "people",
+        rows: [s.people[0]],
+        reason: "Koreksi tanggal",
+      }),
+    /Selesaikan/,
+  );
+  const restored = parseBackup(JSON.stringify(s));
+  assert.equal(restored.round.unit?.unitId, s.round.unit?.unitId);
+  assert.equal(
+    act(restored, { type: "settle" }).round.unit?.unitId,
+    s.round.unit?.unitId,
+  );
+});
+test("cancelling an award returns its unit and restores eligibility according to exclusion choice", () => {
+  let s = award(start());
+  const id = s.awards[0].id;
+  s = act(s, {
+    type: "void",
+    id,
+    reason: "Salah konfirmasi oleh operator",
+    exclude: false,
+  });
+  assert.equal(activeAwards(s).length, 0);
+  assert.equal(remainingUnits(s).length, 4);
+  assert.equal(activePeople(s).length, 5);
+  assert.equal(s.awards[0].voidReason, "Salah konfirmasi oleh operator");
+  assert.throws(
+    () =>
+      act(s, { type: "void", id, reason: "Dibatalkan lagi", exclude: false }),
+    /sudah dibatalkan/,
+  );
+  s = award(s);
+  s = act(s, {
+    type: "void",
+    id: s.awards.at(-1)!.id,
+    reason: "Peserta sudah pulang",
+    exclude: true,
+  });
+  assert.equal(activePeople(s).length, 4);
+});
+test("all candidates absent stops gracefully with unconsumed inventory", () => {
+  let s = start();
+  s.people = [s.people[0]];
+  s = candidate(selectGift(s));
+  s = act(s, { type: "absent", reason: "Peserta tidak merespons" });
+  assert.equal(s.status, "finished");
+  assert.equal(remainingUnits(s).length, 4);
+});
+test("date, participant uniqueness, attendance and quantity validated before start", () => {
+  let s = fixture();
+  s.people.push({ ...s.people[0] });
+  assert.ok(preflight(s).errors.some((e) => e.includes("duplikat")));
+  s = fixture();
+  s.people[0].joined = "2026-02-30";
+  assert.ok(preflight(s).errors.length);
+  s = fixture();
+  s.people[0].joined = "2027-01-01";
+  assert.ok(preflight(s).errors.length);
+  s = fixture();
+  s.people.forEach((p) => (p.present = false));
+  assert.ok(preflight(s).errors.some((e) => e.includes("hadir")));
+  s = fixture();
+  s.gifts[0].quantity = 1.5;
+  assert.ok(preflight(s).errors.length);
+});
+test("live corrections require reasons and cannot add participants or change quantities", () => {
+  const s = start();
+  assert.throws(
+    () => act(s, { type: "people", rows: [s.people[0]] }),
+    /alasan/,
+  );
+  assert.throws(
+    () =>
+      act(s, {
+        type: "people",
+        rows: [{ ...s.people[0], id: "NEW" }],
+        reason: "Tambahkan peserta",
+      }),
+    /Peserta baru/,
+  );
+  assert.throws(
+    () =>
+      act(s, {
+        type: "gift",
+        gift: { ...s.gifts[0], quantity: 20 },
+        reason: "Tambah stok hadiah",
+      }),
+    /Jumlah unit/,
+  );
+  const corrected = act(s, {
+    type: "people",
+    rows: [{ ...s.people[0], name: "Nama baru" }],
+    reason: "Memperbaiki salah ketik",
+  });
+  assert.equal(corrected.people[0].name, "Nama baru");
+  assert.equal(corrected.audit.at(-1)?.reason, "Memperbaiki salah ketik");
+});
+test("public projector state contains neither tenure nor categories nor audit nor eligible list", () => {
+  const s = candidate(selectGift(start(), 1));
+  const publicJson = JSON.stringify(publicState(s));
+  for (const key of [
+    "joined",
+    "minYears",
+    "eligibleIds",
+    "effectiveMin",
+    "audit",
+    "inactiveReason",
+  ])
+    assert.ok(!publicJson.includes('"' + key + '"'));
+  assert.equal(publicState(s).entries.length, 5);
+});
+test("backup rejects duplicate awards and impossible candidate references", () => {
+  const s = award(start());
+  s.awards.push({ ...s.awards[0], id: uidForTest() });
+  assert.throws(() => parseBackup(JSON.stringify(s)), /ganda/);
+  const pending = candidate(selectGift(start()));
+  pending.round.personId = "MISSING";
+  assert.throws(() => parseBackup(JSON.stringify(pending)), /Kandidat/);
+});
+function uidForTest() {
+  return crypto.randomUUID();
+}
+test("attendance correction ends an idle event when no active participants remain", () => {
+  const s = start();
+  const corrected = act(s, { type: "people", rows: s.people.map(p => ({ ...p, present: false })), reason: "Daftar hadir dikoreksi panitia" });
+  assert.equal(corrected.status, "finished");
+  assert.equal(remainingUnits(corrected).length, 4);
+});
+test("correction after confirmation preserves historical award and remains restorable", () => {
+  let s = award(start());
+  const before = structuredClone(s.awards[0]);
+  s = act(s, {
+    type: "gift",
+    gift: { ...s.gifts[0], name: "Nama hadiah dikoreksi", minYears: 3 },
+    reason: "Koreksi nama dan kategori",
+  });
+  s = act(s, {
+    type: "people",
+    rows: [{ ...s.people[0], name: "Nama baru", joined: "2025-01-01" }],
+    reason: "Tanggal bergabung dikoreksi",
+  });
+  assert.deepEqual(s.awards[0], before);
+  assert.doesNotThrow(() => parseBackup(JSON.stringify(s)));
+});
+test("random complete sessions preserve one prize per person and no double-used units", () => {
+  for (let trial = 0; trial < 30; trial++) {
+    let s = start();
+    let guard = 0;
+    while (s.status === "live") {
+      assert.ok(++guard < 10);
+      s = selectGift(s, Math.floor(Math.random() * remainingUnits(s).length));
+      s = candidate(
+        s,
+        Math.floor(Math.random() * eligibility(s, s.round.unit!).people.length),
+      );
+      s = act(s, { type: "confirm" });
+      s = act(s, { type: "next" });
+    }
+    assert.equal(
+      new Set(activeAwards(s).map((a) => a.personId)).size,
+      activeAwards(s).length,
+    );
+    assert.equal(
+      new Set(activeAwards(s).map((a) => a.unitId)).size,
+      activeAwards(s).length,
+    );
+    assert.equal(remainingUnits(s).length + activeAwards(s).length, 4);
+    parseBackup(JSON.stringify(s));
+  }
+});

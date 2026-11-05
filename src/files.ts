@@ -1,0 +1,206 @@
+import {
+  assert,
+  uid,
+  validatePeople,
+  validateGifts,
+  type Person,
+  type Gift,
+  type State,
+} from "./model";
+async function excel() {
+  return (await import("exceljs")).default;
+}
+function cellText(value: unknown): string {
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (value && typeof value === "object")
+    throw new Error(
+      "Formula, tautan, atau teks terformat tidak didukung. Tempel data sebagai nilai biasa.",
+    );
+  return String(value ?? "").trim();
+}
+async function rows(file: File) {
+  assert(file.size <= 5 * 1024 * 1024, "Ukuran Excel maksimal 5 MB.");
+  assert(
+    /\.xlsx$/i.test(file.name),
+    "Gunakan berkas .xlsx dari template yang disediakan.",
+  );
+  const Excel = await excel(),
+    workbook = new Excel.Workbook();
+  await workbook.xlsx.load(await file.arrayBuffer());
+  const sheet = workbook.worksheets[0];
+  assert(sheet, "Excel tidak memiliki lembar kerja.");
+  assert(sheet.rowCount <= 10001, "Excel maksimal 10.000 baris data.");
+  const header = (sheet.getRow(1).values as unknown[])
+    .slice(1)
+    .map((v) => cellText(v).toLowerCase());
+  const result: Record<string, string>[] = [];
+  sheet.eachRow((row, index) => {
+    if (index === 1) return;
+    const values = (row.values as unknown[]).slice(1);
+    if (!values.some((v) => v !== null && v !== undefined && v !== "")) return;
+    const record: Record<string, string> = {};
+    header.forEach((key, i) => {
+      if (key) record[key] = cellText(row.getCell(i + 1).value);
+    });
+    result.push(record);
+  });
+  assert(result.length, "Excel belum memiliki baris data.");
+  return { header, result };
+}
+export async function importPeople(
+  file: File,
+  state: State,
+): Promise<Person[]> {
+  const { header, result } = await rows(file);
+  for (const col of ["id", "nama", "tanggal_bergabung", "hadir"])
+    assert(
+      header.includes(col),
+      `Kolom ${col} tidak ditemukan. Gunakan template peserta.`,
+    );
+  const people = result.map((r, i) => {
+    assert(
+      ["ya", "tidak"].includes(r.hadir.toLowerCase()),
+      `Baris ${i + 2}: hadir harus Ya atau Tidak.`,
+    );
+    return {
+      id: r.id,
+      name: r.nama,
+      joined: r.tanggal_bergabung,
+      present: r.hadir.toLowerCase() === "ya",
+    };
+  });
+  validatePeople(people, state.date);
+  const ids = new Set(state.people.map((p) => p.id));
+  for (const p of people)
+    assert(
+      !ids.has(p.id),
+      `ID ${p.id} sudah ada. Impor dibatalkan seluruhnya; edit peserta tersebut secara manual.`,
+    );
+  return people;
+}
+export async function importGifts(file: File): Promise<Gift[]> {
+  const { header, result } = await rows(file);
+  for (const col of ["nama", "jumlah", "kategori"])
+    assert(
+      header.includes(col),
+      `Kolom ${col} tidak ditemukan. Gunakan template hadiah.`,
+    );
+  const gifts = result.map((r, i) => {
+    const c = r.kategori.toLowerCase();
+    assert(
+      ["umum", "0", "3", "5", "≥3 tahun", "≥5 tahun"].includes(c),
+      `Baris ${i + 2}: kategori harus Umum, 3, atau 5.`,
+    );
+    return {
+      id: uid(),
+      name: r.nama,
+      quantity: Number(r.jumlah),
+      minYears: (c.includes("3")
+        ? 3
+        : c.includes("5")
+          ? 5
+          : 0) as Gift["minYears"],
+      photo: "",
+    };
+  });
+  validateGifts(gifts);
+  return gifts;
+}
+export function download(data: BlobPart, name: string, type: string) {
+  const url = URL.createObjectURL(new Blob([data], { type })),
+    a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+export async function template(kind: "people" | "gifts") {
+  const Excel = await excel(),
+    workbook = new Excel.Workbook(),
+    sheet = workbook.addWorksheet(kind === "people" ? "Peserta" : "Hadiah");
+  const headers =
+    kind === "people"
+      ? ["id", "nama", "tanggal_bergabung", "hadir"]
+      : ["nama", "jumlah", "kategori"];
+  sheet.addRow(headers);
+  sheet.addRow(
+    kind === "people"
+      ? ["EMP-001", "Nama Karyawan", "2020-01-15", "Ya"]
+      : ["Rice cooker", 2, "Umum"],
+  );
+  sheet.getRow(1).font = { bold: true };
+  sheet.columns.forEach((c) => {
+    c.width = 25;
+  });
+  const buffer = await workbook.xlsx.writeBuffer();
+  download(
+    buffer as BlobPart,
+    `template-${kind === "people" ? "peserta" : "hadiah"}.xlsx`,
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  );
+}
+export async function exportResults(state: State) {
+  const Excel = await excel(),
+    workbook = new Excel.Workbook();
+  const result = workbook.addWorksheet("Pemenang");
+  result.addRow([
+    "ID karyawan",
+    "Nama",
+    "Hadiah",
+    "Unit",
+    "Waktu konfirmasi",
+    "Status",
+    "Alasan pembatalan",
+  ]);
+  state.awards.forEach((a) =>
+    result.addRow([
+      a.personId,
+      a.personName,
+      a.giftName,
+      a.unitId,
+      a.at,
+      a.voidedAt ? "Dibatalkan" : "Sah",
+      a.voidReason ?? "",
+    ]),
+  );
+  const log = workbook.addWorksheet("Riwayat");
+  log.addRow(["Waktu", "Kejadian", "Keterangan", "Alasan"]);
+  state.audit.forEach((a) =>
+    log.addRow([a.at, a.type, a.detail, a.reason ?? ""]),
+  );
+  workbook.worksheets.forEach((s) => {
+    s.getRow(1).font = { bold: true };
+    s.columns.forEach((c) => {
+      c.width = 28;
+    });
+  });
+  download(
+    (await workbook.xlsx.writeBuffer()) as BlobPart,
+    `hasil-doorprize-${state.date}.xlsx`,
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  );
+}
+export function backup(state: State) {
+  download(
+    JSON.stringify(state, null, 2),
+    `cadangan-spin-${state.date}-${state.id.slice(0, 8)}.json`,
+    "application/json",
+  );
+}
+export async function photoData(file: File): Promise<string> {
+  assert(
+    ["image/png", "image/jpeg", "image/webp"].includes(file.type),
+    "Foto harus PNG, JPEG, atau WebP.",
+  );
+  assert(file.size <= 290000, "Ukuran foto maksimal 280 KB.");
+  const data = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+  const image = new Image();
+  image.src = data;
+  await image.decode();
+  return data;
+}
