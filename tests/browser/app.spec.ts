@@ -130,7 +130,6 @@ test("manual entries, invalid input handling, export/import backup, and mobile l
   await page.getByRole("button", { name: "Tambah hadiah" }).click();
   await page.getByLabel("Nama hadiah").fill("TV");
   await page.getByLabel("Jumlah unit").fill("3");
-  await page.getByLabel("Kategori", { exact: true }).selectOption("5");
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Simpan", exact: true })

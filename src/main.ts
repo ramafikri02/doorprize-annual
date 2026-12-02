@@ -21,6 +21,9 @@ import {
   Search,
   Unlock,
   Users,
+  Volume2,
+  VolumeX,
+  Sparkles,
   X,
 } from "lucide";
 import {
@@ -28,7 +31,7 @@ import {
   activePeople,
   assert,
   category,
-  eligibility,
+  defaultBranding,
   initialState,
   localDate,
   parseBackup,
@@ -56,11 +59,14 @@ import {
   exportResults,
   importGifts,
   importPeople,
-  photoData,
+  logoData,
   template,
 } from "./files";
-import { esc, icon, stageHTML } from "./stage";
+import { brandMark, esc, icon, stageHTML } from "./stage";
+import { stageKey, stageScene } from "./effects";
+import { ProjectorAudio } from "./audio";
 import "./styles.css";
+import "./effects.css";
 import "@fontsource/dm-sans/latin-400.css";
 import "@fontsource/dm-sans/latin-500.css";
 import "@fontsource/dm-sans/latin-600.css";
@@ -86,11 +92,17 @@ const icons = {
   Search,
   Unlock,
   Users,
+  Volume2,
+  VolumeX,
+  Sparkles,
   X,
 };
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const projector = location.pathname.replace(/\/$/, "") === "/projector";
+const projectorAudio = projector
+  ? new ProjectorAudio(updateAudioControls)
+  : undefined;
 let state: State,
   publicData: PublicState | undefined,
   lastPublicKey = "",
@@ -104,11 +116,14 @@ const screens = [
   "gifts",
   "history",
   "backup",
+  "settings",
 ] as const;
 type Screen = (typeof screens)[number];
 let screen: Screen = screens.includes(location.hash.slice(1) as Screen)
   ? (location.hash.slice(1) as Screen)
   : "setup";
+let settingsUnlocked = false;
+const settingsPassword = import.meta.env.VITE_SETTINGS_PASSWORD || "12345";
 let search = "",
   peoplePage = 0,
   historyPage = 0;
@@ -172,6 +187,7 @@ function modal(
   title: string,
   content: string,
   onSubmit?: (form: FormData) => Promise<void>,
+  checkRevision = true,
 ) {
   const openedRevision = state.revision;
   dialog.innerHTML = `<form id="dialog-form"><div class="modal-head"><h2 id="modal-title">${esc(title)}</h2><button type="button" data-close aria-label="Tutup dialog">${icon("x")}</button></div><div class="modal-body">${content}</div><div class="form-error" role="alert" hidden></div></form>`;
@@ -191,7 +207,7 @@ function modal(
       .forEach((b) => (b.disabled = true));
     try {
       assert(
-        state.revision === openedRevision,
+        !checkRevision || state.revision === openedRevision,
         "Sesi berubah sejak dialog dibuka. Tutup dialog dan buka kembali untuk memeriksa data terbaru.",
       );
       await onSubmit(data);
@@ -247,6 +263,10 @@ async function safe(task: () => Promise<void>) {
   }
 }
 function navigate(next: Screen) {
+  if (screen !== next) {
+    settingsUnlocked = false;
+    if (dialog.open && !dialogBusy) dialog.close();
+  }
   screen = next;
   history.replaceState(null, "", `#${next}`);
   render();
@@ -258,15 +278,14 @@ function quiet() {
 function setupView() {
   const check = preflight(state),
     live = state.status !== "setup";
-  return `<div class="setup-grid"><section class="panel"><div class="section-head"><h3>Pengaturan acara</h3><span class="badge">${live ? "Dikunci" : "Persiapan"}</span></div><form id="settings-form">${field("Nama acara", `<input name="title" required maxlength="100" value="${esc(state.title)}" ${live ? "disabled" : ""}>`)}<div class="field-row">${field("Tanggal acara · acuan masa kerja", `<input name="date" type="date" required value="${esc(state.date)}" ${live ? "disabled" : ""}>`)}${field("Durasi setiap spin", `<select name="duration" ${live ? "disabled" : ""}>${[3, 5, 8, 10].map((n) => `<option value="${n}" ${state.duration === n ? "selected" : ""}>${n} detik</option>`).join("")}</select>`)}</div>${live ? btn("Koreksi pengaturan", "edit-settings", "", !quiet()) : '<button class="primary" type="submit">Simpan pengaturan</button>'}</form></section><section class="panel"><h3>Kesiapan acara</h3><div class="check-row">${icon(state.people.length ? "check-circle-2" : "circle")}<span>${state.people.length} peserta terdaftar<small>${activePeople(state).length} hadir dan belum menang</small></span>${btn("Kelola", "go-people", "text-button")}</div><div class="check-row">${icon(state.gifts.length ? "check-circle-2" : "circle")}<span>${state.gifts.length} jenis hadiah<small>${remainingUnits(state).length} unit tersedia</small></span>${btn("Kelola", "go-gifts", "text-button")}</div><div class="check-row">${icon("monitor")}<span>Layar proyektor<small>Buka, pindahkan ke proyektor, lalu layar penuh</small></span>${btn("Buka", "projector", "text-button")}</div>${check.errors.map((e) => `<div class="notice">${esc(e)}</div>`).join("")}${check.warnings.map((e) => `<div class="notice amber">${esc(e)}</div>`).join("")}${live ? btn("Ke ruang undian", "go-draw", "primary block") : btn(icon("play") + " Mulai acara & kunci data", "start", "primary block", !!check.errors.length)}</section></div><section class="panel storage-note"><div>${icon("hard-drive")}<strong>Tersimpan di browser laptop ini</strong><p>Gunakan browser dan profil yang sama untuk panel panitia dan proyektor. Unduh cadangan sebelum acara dan setelah perubahan penting.</p></div>${btn("Cadangan & pemulihan", "go-backup")}${!state.people.length && !state.gifts.length && !live ? btn("Isi data contoh", "sample") : ""}</section>`;
+  return `<div class="setup-grid"><section class="panel"><div class="section-head"><h3>Pengaturan acara</h3><span class="badge">${live ? "Dikunci" : "Persiapan"}</span></div><form id="settings-form">${field("Nama acara", `<input name="title" required maxlength="100" value="${esc(state.title)}" ${live ? "disabled" : ""}>`)}<div class="field-row">${field("Tanggal acara", `<input name="date" type="date" required value="${esc(state.date)}" ${live ? "disabled" : ""}>`)}${field("Durasi setiap spin", `<select name="duration" ${live ? "disabled" : ""}>${[3, 5, 8, 10].map((n) => `<option value="${n}" ${state.duration === n ? "selected" : ""}>${n} detik</option>`).join("")}</select>`)}</div>${live ? btn("Koreksi pengaturan", "edit-settings", "", !quiet()) : '<button class="primary" type="submit">Simpan pengaturan</button>'}</form></section><section class="panel"><h3>Kesiapan acara</h3><div class="check-row">${icon(state.people.length ? "check-circle-2" : "circle")}<span>${state.people.length} peserta terdaftar<small>${activePeople(state).length} hadir dan belum menang</small></span>${btn("Kelola", "go-people", "text-button")}</div><div class="check-row">${icon(state.gifts.length ? "check-circle-2" : "circle")}<span>${state.gifts.length} jenis hadiah<small>${remainingUnits(state).length} unit tersedia</small></span>${btn("Kelola", "go-gifts", "text-button")}</div><div class="check-row">${icon("monitor")}<span>Layar proyektor<small>Buka, pindahkan ke proyektor, lalu layar penuh</small></span>${btn("Buka", "projector", "text-button")}</div>${check.errors.map((e) => `<div class="notice">${esc(e)}</div>`).join("")}${live ? btn("Ke ruang undian", "go-draw", "primary block") : btn(icon("play") + " Mulai acara & kunci data", "start", "primary block", !!check.errors.length)}</section></div><section class="panel storage-note"><div>${icon("hard-drive")}<strong>Tersimpan di browser laptop ini</strong><p>Gunakan browser dan profil yang sama untuk panel panitia dan proyektor. Unduh cadangan sebelum acara dan setelah perubahan penting.</p></div>${btn("Cadangan & pemulihan", "go-backup")}${!state.people.length && !state.gifts.length && !live ? btn("Isi data contoh", "sample") : ""}</section>`;
 }
 function drawView() {
   if (state.status === "setup")
     return `<section class="panel empty">${icon("clipboard-check")}<h3>Siapkan acara terlebih dahulu</h3><p>Lengkapi peserta dan hadiah, lalu mulai acara untuk mengunci data.</p>${btn("Buka persiapan", "go-setup", "primary")}</section>`;
   const r = state.round,
     unit = r.unit,
-    candidate = state.people.find((p) => p.id === r.personId),
-    e = unit ? eligibility(state, unit) : undefined;
+    candidate = state.people.find((p) => p.id === r.personId);
   const ended = state.status === "finished",
     confirmed = r.phase === "confirmed",
     pending = r.phase === "candidate",
@@ -293,7 +312,7 @@ function drawView() {
           ? "confirm"
           : "next";
   const latest = activeAwards(state).at(-1);
-  return `<div class="statline"><span><strong>${activePeople(state).length}</strong> peserta aktif</span><span><strong>${remainingUnits(state).length}</strong> unit tersisa</span><span><strong>${activeAwards(state).length}</strong> pemenang</span></div><div class="draw-grid"><div class="stage-preview"><div class="preview-label"><span>PRATINJAU LAYAR ACARA</span><span>Tampilan publik</span></div>${stageHTML(publicState(state), true)}</div><section class="panel draw-control"><div class="steps"><span class="${["idle", "gift-spinning"].includes(r.phase) ? "on" : ""}">1 Hadiah</span><span class="${["gift-ready", "name-spinning"].includes(r.phase) ? "on" : ""}">2 Nama</span><span class="${pending || confirmed ? "on" : ""}">3 Konfirmasi</span></div><div><span class="overline">${ended ? "ACARA SELESAI" : confirmed ? "KEMENANGAN DICATAT" : pending ? "MENUNGGU KONFIRMASI" : "PUTARAN " + (state.awards.length + 1)}</span><h3 class="control-value">${ended ? "Terima kasih!" : pending || confirmed ? esc(candidate?.name) : r.phase === "gift-spinning" ? "Hadiah sedang diundi" : unit ? esc(unit.name) : "Belum ada hadiah"}</h3>${pending || confirmed ? `<p>${esc(candidate?.id)} · ${esc(unit?.name)}</p>` : ""}</div>${ended ? `<div class="notice">${!remainingUnits(state).length ? "Seluruh hadiah telah dibagikan." : "Peserta aktif sudah habis. Hadiah tersisa tetap tercatat."}</div>${btn("Lihat hasil", "go-history")}` : confirmed ? '<div class="notice success">Peserta keluar dari undian. Satu unit hadiah sudah dibagikan.</div>' : unit && r.phase !== "gift-spinning" ? `<dl class="draw-details"><div><dt>Kategori hadiah</dt><dd>${category(unit.minYears)}</dd></div><div><dt>Memenuhi syarat</dt><dd>${pending ? r.eligibleIds?.length : e!.people.length} peserta</dd></div><div><dt>Aturan aktif</dt><dd>${category(pending ? r.effectiveMin! : e!.effectiveMin)}</dd></div></dl>${(pending ? r.effectiveMin === 0 && unit.minYears > 0 : e!.fallback) ? '<div class="notice amber">Kategori kosong. Unit ini otomatis berlaku umum.</div>' : ""}` : "<p>Semua hadiah bercampur. Setiap unit memiliki kesempatan yang sama untuk keluar.</p>"}<div class="draw-actions">${pending ? `<div class="timer-panel"><span>Panggilan MC · maksimal 3 kali</span><strong id="call-timer">${callTimer()}</strong></div>${btn(r.callEndsAt ? "Ulangi timer 60 detik" : "Mulai timer 60 detik", "call")}` : ""}${btn(spinning ? icon("loader-circle") + label : label, action, "primary block", ended || spinning)}${pending ? `${btn("Tidak hadir, undi ulang", "absent", "danger")}<small>Peserta dikeluarkan; hadiah tetap sama.</small>` : ""}</div></section></div><div class="recent"><span>HASIL TERAKHIR</span><strong>${latest ? esc(latest.personName + " · " + latest.giftName) : "Belum ada kemenangan dikonfirmasi"}</strong></div>`;
+  return `<div class="statline"><span><strong>${activePeople(state).length}</strong> peserta aktif</span><span><strong>${remainingUnits(state).length}</strong> unit tersisa</span><span><strong>${activeAwards(state).length}</strong> pemenang</span></div><div class="draw-grid"><div class="stage-preview"><div class="preview-label"><span>PRATINJAU LAYAR ACARA</span><span>Tampilan publik</span></div>${stageHTML(publicState(state), true)}</div><section class="panel draw-control"><div class="steps"><span class="${["idle", "gift-spinning"].includes(r.phase) ? "on" : ""}">1 Hadiah</span><span class="${["gift-ready", "name-spinning"].includes(r.phase) ? "on" : ""}">2 Nama</span><span class="${pending || confirmed ? "on" : ""}">3 Konfirmasi</span></div><div><span class="overline">${ended ? "ACARA SELESAI" : confirmed ? "KEMENANGAN DICATAT" : pending ? "MENUNGGU KONFIRMASI" : "PUTARAN " + (state.awards.length + 1)}</span><h3 class="control-value">${ended ? "Terima kasih!" : pending || confirmed ? esc(candidate?.name) : r.phase === "gift-spinning" ? "Hadiah sedang diundi" : unit ? esc(unit.name) : "Belum ada hadiah"}</h3>${pending || confirmed ? `<p>${esc(candidate?.id)} · ${esc(unit?.name)}</p>` : ""}</div>${ended ? `<div class="notice">${!remainingUnits(state).length ? "Seluruh hadiah telah dibagikan." : "Peserta aktif sudah habis. Hadiah tersisa tetap tercatat."}</div>${btn("Lihat hasil", "go-history")}` : confirmed ? '<div class="notice success">Peserta keluar dari undian. Satu unit hadiah sudah dibagikan.</div>' : "<p>Siapkan putaran, lalu konfirmasikan pemenang setelah hadir di panggung.</p>"}<div class="draw-actions">${pending ? `<div class="timer-panel"><span>Panggilan MC · maksimal 3 kali</span><strong id="call-timer">${callTimer()}</strong></div>${btn(r.callEndsAt ? "Ulangi timer 60 detik" : "Mulai timer 60 detik", "call")}` : ""}${btn(spinning ? icon("loader-circle") + label : label, action, "primary block", ended || spinning)}${confirmed && !ended ? btn(icon("party-popper") + " Rayakan lagi", "celebrate", "celebrate-button") : ""}${pending ? `${btn("Tidak hadir, undi ulang", "absent", "danger")}<small>Peserta dikeluarkan; hadiah tetap sama.</small>` : ""}</div></section></div><div class="recent"><span>HASIL TERAKHIR</span><strong>${latest ? esc(latest.personName + " · " + latest.giftName) : "Belum ada kemenangan dikonfirmasi"}</strong></div>`;
 }
 function callTimer() {
   const end = state.round.callEndsAt;
@@ -326,11 +345,10 @@ function peopleView() {
 function giftsView() {
   const live = state.status !== "setup",
     remaining = remainingUnits(state);
-  return `<div class="toolbar"><p>${state.gifts.length} jenis · ${remaining.length} unit tersisa</p><div class="actions">${btn("Template Excel", "template-gifts")}${btn("Impor Excel", "import-gifts", "", live)}${btn(icon("plus") + " Tambah hadiah", "add-gift", "primary", live)}</div></div>${live ? '<div class="notice compact">Kategori dikunci. Setiap koreksi dicatat; jumlah unit tidak dapat diubah setelah acara dimulai.</div>' : ""}${table(
-    ["Hadiah", "Kategori", "Jumlah", "Tersisa", "Tindakan"],
+  return `<div class="toolbar"><p>${state.gifts.length} jenis · ${remaining.length} unit tersisa</p><div class="actions">${btn("Impor melalui pengaturan", "go-settings")}${btn(icon("plus") + " Tambah hadiah", "add-gift", "primary", live)}</div></div>${live ? '<div class="notice compact">Data dikunci. Jumlah unit tidak dapat diubah setelah acara dimulai.</div>' : ""}${table(
+    ["Hadiah", "Jumlah", "Tersisa", "Tindakan"],
     state.gifts.map((g) => [
-      `<div class="gift-cell">${g.photo ? `<img src="${esc(g.photo)}" alt="">` : `<span class="gift-placeholder">${icon("gift")}</span>`}<strong>${esc(g.name)}</strong></div>`,
-      category(g.minYears),
+      `<div class="gift-cell"><span class="gift-placeholder">${icon("gift")}</span><strong>${esc(g.name)}</strong></div>`,
       String(g.quantity),
       String(remaining.filter((u) => u.id === g.id).length),
       `<div class="row-actions">${btn(live ? "Koreksi" : "Edit", "edit-gift", "", live && !quiet(), g.id)}${!live ? btn("Hapus", "delete-gift", "danger", false, g.id) : ""}</div>`,
@@ -338,7 +356,7 @@ function giftsView() {
     "Belum ada hadiah. Tambahkan hadiah pertama.",
   )}`;
 }
-function historyView() {
+function historyView(privateDetails = false) {
   const logs = [...state.audit].reverse(),
     pages = Math.max(1, Math.ceil(logs.length / 50));
   historyPage = Math.min(historyPage, pages - 1);
@@ -356,20 +374,139 @@ function historyView() {
       ]),
     "Belum ada kemenangan",
   )}<h3 class="section-title">Catatan aktivitas</h3>${table(
-    ["Waktu · WIB", "Kejadian", "Keterangan"],
+    privateDetails
+      ? ["Waktu · WIB", "Kejadian", "Keterangan"]
+      : ["Waktu · WIB", "Kejadian"],
     logs
       .slice(historyPage * 50, historyPage * 50 + 50)
       .map((a) => [
         time(a.at),
         esc(a.type),
-        esc(a.detail) +
-          (a.reason ? `<small>Alasan: ${esc(a.reason)}</small>` : ""),
+        ...(privateDetails
+          ? [
+              esc(a.detail) +
+                (a.reason ? `<small>Alasan: ${esc(a.reason)}</small>` : ""),
+            ]
+          : []),
       ]),
     "Belum ada aktivitas",
   )}<div class="pagination"><span>Halaman ${historyPage + 1}/${pages}</span><div>${btn("Sebelumnya", "history-prev", "", historyPage === 0)}${btn("Berikutnya", "history-next", "", historyPage >= pages - 1)}</div></div>`;
 }
 function backupView() {
-  return `<div class="setup-grid"><section class="panel"><h3>Cadangan sesi</h3><p>Cadangan menyimpan peserta, hadiah, putaran yang sedang berjalan, hasil, dan riwayat koreksi. Simpan berkas ini di tempat yang hanya diakses panitia.</p><div class="actions">${btn(icon("download") + " Unduh cadangan JSON", "backup", "primary")}${btn("Pulihkan cadangan", "restore", "", !quiet())}</div><div class="notice">Data tersimpan pada browser dan alamat aplikasi ini. Membuka alamat lain atau profil browser lain tidak membawa data secara otomatis. Gunakan cadangan untuk memindahkannya.</div></section><section class="panel"><h3>Acara berikutnya</h3><p>Mulai acara kosong. Sesi saat ini otomatis diarsipkan pada browser ini sebelum diganti.</p>${btn("Buat acara baru", "new-event", "", !quiet())}<div class="section-title">${btn("Lihat arsip lokal", "archives")}</div></section></div>`;
+  return `<div class="setup-grid"><section class="panel"><h3>Cadangan sesi</h3><p>Cadangan menyimpan peserta, hadiah, putaran yang sedang berjalan, hasil, dan riwayat koreksi. Simpan berkas ini di tempat yang hanya diakses panitia.</p><div class="actions">${btn(icon("download") + " Unduh cadangan JSON", "backup", "primary")}${btn("Pulihkan cadangan", "restore", "", !quiet())}</div><div class="notice">Data tersimpan pada browser dan alamat aplikasi ini. Membuka alamat lain atau profil browser lain tidak membawa data secara otomatis. Gunakan cadangan untuk memindahkannya.</div></section><section class="panel"><h3>Coba undian lagi</h3><p>Kembalikan seluruh stok, kosongkan hasil undian, dan aktifkan kembali peserta yang dikeluarkan. Daftar peserta, status hadir, hadiah, serta pengaturan tetap tersimpan. Sesi sebelumnya otomatis diarsipkan.</p>${btn("Reset undian", "reset-draw", "danger")}<h3 class="section-title">Acara berikutnya</h3><p>Mulai acara kosong. Sesi saat ini otomatis diarsipkan pada browser ini sebelum diganti.</p>${btn("Buat acara baru", "new-event", "", !quiet())}<div class="section-title">${btn("Lihat arsip lokal", "archives")}</div></section></div>`;
+}
+function openSettingsGate() {
+  if (screen !== "settings" || settingsUnlocked || dialog.open) return;
+  modal(
+    "Buka pengaturan panitia",
+    `<p>Masukkan password untuk mengakses pengaturan.</p>${field("Password", '<input name="password" type="password" autocomplete="current-password" required autofocus>')}${modalActions("Buka pengaturan")}`,
+    async (f) => {
+      assert(
+        String(f.get("password")) === settingsPassword,
+        "Password salah. Coba lagi.",
+      );
+      assert(screen === "settings", "Buka kembali menu Pengaturan.");
+      settingsUnlocked = true;
+      render();
+    },
+    false,
+  );
+}
+function settingsView() {
+  if (!settingsUnlocked)
+    return `<section class="settings-locked"><div class="settings-placeholder" aria-hidden="true" inert><div class="panel"><div class="skeleton-line"></div><div class="skeleton-field"></div><div class="skeleton-field"></div></div><div class="panel"><div class="skeleton-line"></div><div class="skeleton-field"></div><div class="skeleton-field"></div></div></div><div class="settings-lock-message">${icon("lock-keyhole")}<h3>Pengaturan terkunci</h3><p>Masukkan password untuk melanjutkan.</p>${btn("Buka pengaturan", "unlock-settings", "primary")}</div></section>`;
+  const brand = state.branding ?? defaultBranding();
+  const checks = preflight(state);
+  const live = state.status !== "setup";
+  return `<div class="toolbar"><p>Akses akan dikunci kembali saat meninggalkan halaman ini.</p>${btn(icon("lock-keyhole") + " Kunci pengaturan", "lock-settings")}</div>
+    <section class="panel branding-settings"><h3>Logo & teks</h3><p>Identitas ini dipakai pada header panitia serta layar pembuka dan penutup proyektor.</p><div class="branding-preview">${brandMark(brand)}<strong>${esc(brand.name)}<small>${esc(brand.subtitle)}</small></strong></div>
+    <form id="branding-form">${field("Tampilan simbol", `<select name="mode"><option value="text" ${brand.mode === "text" ? "selected" : ""}>Teks</option><option value="logo" ${brand.mode === "logo" ? "selected" : ""}>Logo gambar</option></select>`)}
+    ${field("Teks simbol", `<input name="text" required maxlength="16" value="${esc(brand.text)}">`)}<div class="field-row">${field("Nama identitas", `<input name="name" required maxlength="40" value="${esc(brand.name)}">`)}${field("Subjudul", `<input name="subtitle" maxlength="60" value="${esc(brand.subtitle)}">`)}</div>
+    <div id="logo-upload" ${brand.mode === "logo" ? "" : "hidden"}>${field("Logo · PNG, JPEG, WebP, maksimal 280 KB", '<input name="logo" type="file" accept="image/png,image/jpeg,image/webp">')}<p class="muted">Logo yang sudah disimpan tetap tersedia saat berganti ke mode teks.</p></div><button class="primary" type="submit">Simpan identitas</button></form></section>
+    <section class="panel category-settings"><div class="section-head"><h3>Kategori hadiah</h3><div class="actions">${btn("Template Excel", "template-gifts")}${btn("Impor Excel", "import-gifts", "", live)}</div></div><p>Umum, masa kerja ≥3 tahun, atau ≥5 tahun. Jika kelompok sudah kosong, hadiah otomatis berlaku umum. Perubahan saat acara berlangsung hanya berlaku untuk putaran berikutnya.</p>
+    ${checks.warnings.map((w) => `<div class="notice amber">${esc(w)}</div>`).join("")}
+    ${table(
+      ["Hadiah", "Kategori", "Unit tersisa", "Tindakan"],
+      state.gifts.map((g) => [
+        esc(g.name),
+        category(g.minYears),
+        String(remainingUnits(state).filter((u) => u.id === g.id).length),
+        btn("Atur kategori", "edit-category", "", live && !quiet(), g.id),
+      ]),
+      "Tambahkan hadiah terlebih dahulu.",
+    )}</section>
+    <section class="panel private-audit"><h3>Riwayat rinci panitia</h3>${historyView(true)}</section>`;
+}
+function bindPrivateSettings() {
+  const form = app.querySelector<HTMLFormElement>("#branding-form");
+  if (!form) return;
+  form.querySelector<HTMLSelectElement>('[name="mode"]')!.onchange = (
+    event,
+  ) => {
+    const mode = (event.target as HTMLSelectElement).value;
+    app.querySelector<HTMLElement>("#logo-upload")!.hidden = mode !== "logo";
+  };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const f = new FormData(form);
+    void safe(async () => {
+      assert(
+        screen === "settings" && settingsUnlocked,
+        "Pengaturan sudah dikunci.",
+      );
+      const revision = state.revision;
+      const file = f.get("logo") as File;
+      const logo = file?.size
+        ? await logoData(file)
+        : (state.branding?.logo ?? "");
+      assert(
+        screen === "settings" && settingsUnlocked,
+        "Pengaturan sudah dikunci.",
+      );
+      assert(
+        state.revision === revision,
+        "Sesi berubah. Periksa pengaturan lalu simpan lagi.",
+      );
+      await commit({
+        type: "branding",
+        branding: {
+          mode: String(f.get("mode")) as "text" | "logo",
+          text: String(f.get("text")).trim(),
+          name: String(f.get("name")).trim(),
+          subtitle: String(f.get("subtitle")).trim(),
+          logo,
+        },
+      });
+      toast("Identitas panitia dan proyektor tersimpan.");
+    });
+  };
+}
+function editCategory(id: string) {
+  const gift = state.gifts.find((g) => g.id === id);
+  if (!gift) return;
+  const live = state.status !== "setup";
+  modal(
+    "Atur kategori hadiah",
+    `<p><strong>${esc(gift.name)}</strong></p>${field("Kategori", `<select name="minYears">${[0, 3, 5].map((n) => `<option value="${n}" ${gift.minYears === n ? "selected" : ""}>${category(n as Gift["minYears"])}</option>`).join("")}</select>`)}${live ? reasonField() : ""}${modalActions()}`,
+    async (f) => {
+      assert(
+        settingsUnlocked && screen === "settings",
+        "Pengaturan sudah dikunci.",
+      );
+      await commit({
+        type: "gift",
+        gift: {
+          ...gift,
+          minYears: Number(f.get("minYears")) as Gift["minYears"],
+        },
+        reason: String(f.get("reason") ?? ""),
+      });
+    },
+  );
+}
+
+function soundControls() {
+  return `<div class="sound-control"><button type="button" data-action="toggle-sound" aria-pressed="${!!state.soundEnabled}">${icon(state.soundEnabled ? "volume-2" : "volume-x")}Suara ${state.soundEnabled ? "aktif" : "nonaktif"}</button>${state.soundEnabled ? "<small>Siapkan audio sekali di jendela proyektor.</small>" : ""}</div>`;
 }
 function render() {
   if (projector) return;
@@ -380,6 +517,7 @@ function render() {
     ["gifts", "gift", "Hadiah"],
     ["history", "history", "Riwayat"],
     ["backup", "hard-drive", "Cadangan"],
+    ["settings", "lock-keyhole", "Pengaturan"],
   ];
   const names: Record<Screen, string> = {
     setup: "Siapkan acara",
@@ -388,8 +526,10 @@ function render() {
     gifts: "Stok hadiah",
     history: "Hasil & riwayat",
     backup: "Cadangan & pemulihan",
+    settings: "Pengaturan panitia",
   };
-  app.innerHTML = `<div class="admin-app"><header class="app-header"><a class="brand" href="#setup"><span class="brand-mark">S</span><strong>SPIN <small>/ Annual meeting</small></strong></a><div class="header-meta"><span class="saved">${icon("check")} Tersimpan di browser</span><span class="badge">${state.status === "setup" ? "Persiapan" : state.status === "live" ? "Acara berlangsung" : "Acara selesai"}</span></div></header><div class="app-layout"><nav class="sidebar" aria-label="Menu panitia"><span class="overline">RUANG PANITIA</span>${navItems.map(([key, symbol, label]) => `<button type="button" data-action="go-${key}" ${screen === key ? 'aria-current="page"' : ""}>${icon(symbol)}${label}</button>`).join("")}<div class="sidebar-footer">${icon(state.status === "setup" ? "unlock" : "lock-keyhole")}<span>${state.status === "setup" ? "Data bisa disiapkan" : "Data acara dikunci"}<small>Hanya untuk panitia</small></span></div></nav><main class="main"><div class="page-title"><div><span class="overline">${esc(state.title)} · ${esc(state.date)}</span><h1>${names[screen]}</h1></div>${btn(icon("monitor") + " Buka layar proyektor", "projector")}</div>${{ setup: setupView, draw: drawView, people: peopleView, gifts: giftsView, history: historyView, backup: backupView }[screen]()}</main></div></div>`;
+  const brand = state.branding ?? defaultBranding();
+  app.innerHTML = `<div class="admin-app"><header class="app-header"><a class="brand" href="#setup">${brandMark(brand)}<strong>${esc(brand.name)} <small>${brand.subtitle ? "/ " + esc(brand.subtitle) : ""}</small></strong></a><div class="header-meta"><span class="saved">${icon("check")} Tersimpan di browser</span><span class="badge">${state.status === "setup" ? "Persiapan" : state.status === "live" ? "Acara berlangsung" : "Acara selesai"}</span></div></header><div class="app-layout"><nav class="sidebar" aria-label="Menu panitia"><span class="overline">RUANG PANITIA</span>${navItems.map(([key, symbol, label]) => `<button type="button" data-action="go-${key}" ${screen === key ? 'aria-current="page"' : ""}>${icon(symbol)}${label}</button>`).join("")}<div class="sidebar-footer">${icon(state.status === "setup" ? "unlock" : "lock-keyhole")}<span>${state.status === "setup" ? "Data bisa disiapkan" : "Data acara dikunci"}<small>Hanya untuk panitia</small></span></div></nav><main class="main"><div class="page-title"><div><span class="overline">${esc(state.title)} · ${esc(state.date)}</span><h1>${names[screen]}</h1></div>${soundControls()}${btn(icon("monitor") + " Buka layar proyektor", "projector")}</div>${{ setup: setupView, draw: drawView, people: peopleView, gifts: giftsView, history: historyView, backup: backupView, settings: settingsView }[screen]()}</main></div></div>`;
   app
     .querySelector<HTMLFormElement>("#settings-form")
     ?.addEventListener("submit", (event) => {
@@ -417,7 +557,10 @@ function render() {
       next.focus();
       if (position !== null) next.setSelectionRange(position, position);
     });
+  bindPrivateSettings();
   enhance();
+  if (screen === "settings" && !settingsUnlocked && !dialog.open)
+    openSettingsGate();
 }
 function editPerson(id?: string) {
   const old = state.people.find((p) => p.id === id),
@@ -451,22 +594,15 @@ function editGift(id?: string) {
     live = state.status !== "setup";
   modal(
     old ? (live ? "Koreksi hadiah" : "Edit hadiah") : "Tambah hadiah",
-    `${field("Nama hadiah", `<input name="name" required maxlength="150" value="${esc(old?.name)}">`)}<div class="field-row">${field("Jumlah unit", `<input name="quantity" type="number" min="1" max="5000" required value="${old?.quantity ?? 1}" ${live ? "readonly" : ""}>`)}${field("Kategori", `<select name="minYears">${[0, 3, 5].map((n) => `<option value="${n}" ${old?.minYears === n ? "selected" : ""}>${category(n as Gift["minYears"])}</option>`).join("")}</select>`)}</div>${field("Foto hadiah · opsional, maksimal 280 KB", '<input type="file" name="photo" accept="image/png,image/jpeg,image/webp">')}${old?.photo ? `<img class="photo-preview" src="${esc(old.photo)}" alt="Foto saat ini"><label class="checkbox"><input type="checkbox" name="removePhoto"> Hapus foto saat ini</label>` : ""}${live ? reasonField() : ""}${modalActions()}`,
+    `${field("Nama hadiah", `<input name="name" required maxlength="150" value="${esc(old?.name)}">`)}<div class="field-row">${field("Jumlah unit", `<input name="quantity" type="number" min="1" max="5000" required value="${old?.quantity ?? 1}" ${live ? "readonly" : ""}>`)}</div>${live ? reasonField() : ""}${modalActions()}`,
     async (f) => {
-      const file = f.get("photo") as File;
-      const photo = file?.size
-        ? await photoData(file)
-        : f.has("removePhoto")
-          ? ""
-          : (old?.photo ?? "");
       await commit({
         type: "gift",
         gift: {
           id: old?.id ?? uid(),
           name: String(f.get("name")).trim(),
           quantity: Number(f.get("quantity")),
-          minYears: Number(f.get("minYears")) as Gift["minYears"],
-          photo,
+          minYears: old?.minYears ?? 0,
         },
         reason: String(f.get("reason") ?? ""),
       });
@@ -487,7 +623,7 @@ function startDialog() {
   const check = preflight(state);
   modal(
     "Mulai acara?",
-    `<p>Daftar peserta, kategori hadiah, dan tanggal acuan akan dikunci.</p><div class="notice">${activePeople(state).length} peserta aktif · ${remainingUnits(state).length} unit hadiah<br>Tanggal acuan: ${esc(state.date)}</div>${check.warnings.map((w) => `<div class="notice amber">${esc(w)}</div>`).join("")}${modalActions("Mulai & kunci data")}`,
+    `<p>Daftar peserta, hadiah, dan tanggal acuan akan dikunci.</p><div class="notice">${activePeople(state).length} peserta aktif · ${remainingUnits(state).length} unit hadiah<br>Tanggal acuan: ${esc(state.date)}</div>${modalActions("Mulai & kunci data")}`,
     async () => {
       await commit({ type: "start" });
       navigate("draw");
@@ -517,6 +653,39 @@ app.addEventListener("click", (event) => {
     id = button.dataset.id;
   if (action.startsWith("go-")) {
     navigate(action.slice(3) as Screen);
+    return;
+  }
+  if (action === "unlock-settings") {
+    openSettingsGate();
+    return;
+  }
+  if (action === "lock-settings") {
+    settingsUnlocked = false;
+    navigate(state.status === "setup" ? "setup" : "draw");
+    return;
+  }
+  if (action === "edit-category") {
+    if (settingsUnlocked && screen === "settings") editCategory(id!);
+    return;
+  }
+  if (action === "reset-draw") {
+    confirmation(
+      "Reset undian untuk mencoba lagi?",
+      "Hasil dan putaran saat ini diarsipkan. Stok kembali penuh, peserta yang dikeluarkan aktif kembali sesuai status hadir, dan acara kembali ke persiapan dengan data serta pengaturan yang sama.",
+      { type: "reset-draw" },
+      true,
+    );
+    return;
+  }
+  if (
+    ["import-gifts", "template-gifts"].includes(action) &&
+    (!settingsUnlocked || screen !== "settings")
+  ) {
+    navigate("settings");
+    return;
+  }
+  if (action === "toggle-sound") {
+    void safe(() => commit({ type: "sound", enabled: !state.soundEnabled }));
     return;
   }
   if (action === "projector") {
@@ -626,6 +795,11 @@ app.addEventListener("click", (event) => {
             ? await importPeople(file, state)
             : undefined,
         gifts = action === "import-gifts" ? await importGifts(file) : undefined;
+      if (gifts)
+        assert(
+          settingsUnlocked && screen === "settings",
+          "Buka pengaturan kembali untuk melanjutkan impor.",
+        );
       modal(
         "Periksa impor Excel",
         `<p>${esc(file.name)}</p><div class="notice">${people ? `${people.length} peserta; ${people.filter((p) => p.present).length} berstatus hadir.` : `${gifts!.length} jenis hadiah; ${gifts!.reduce((n, g) => n + g.quantity, 0)} unit.`}</div><p>Seluruh data sudah diperiksa. Data akan ditambahkan ke daftar yang ada.</p>${modalActions("Tambahkan data")}`,
@@ -637,7 +811,13 @@ app.addEventListener("click", (event) => {
               "Daftar berubah dan ada ID yang sudah terdaftar. Impor ulang berkas.",
             );
             await commit({ type: "people", rows: people });
-          } else await commit({ type: "gifts", rows: gifts! });
+          } else {
+            assert(
+              settingsUnlocked && screen === "settings",
+              "Pengaturan sudah dikunci.",
+            );
+            await commit({ type: "gifts", rows: gifts! });
+          }
         },
       );
     });
@@ -707,30 +887,26 @@ app.addEventListener("click", (event) => {
               name: "Rice cooker",
               quantity: 2,
               minYears: 0,
-              photo: "",
             },
             {
               id: uid(),
               name: "Smart TV 43″",
               quantity: 1,
               minYears: 3,
-              photo: "",
             },
             {
               id: uid(),
               name: "Sepeda lipat",
               quantity: 1,
               minYears: 5,
-              photo: "",
             },
             {
               id: uid(),
               name: "Robot vacuum",
               quantity: 1,
               minYears: 5,
-              photo: "",
             },
-            { id: uid(), name: "Tablet", quantity: 1, minYears: 5, photo: "" },
+            { id: uid(), name: "Tablet", quantity: 1, minYears: 5 },
           ],
         });
       },
@@ -749,7 +925,14 @@ app.addEventListener("click", (event) => {
   }
   void safe(async () => {
     if (
-      ["spin-gift", "spin-name", "call", "confirm", "next"].includes(action)
+      [
+        "spin-gift",
+        "spin-name",
+        "call",
+        "confirm",
+        "celebrate",
+        "next",
+      ].includes(action)
     ) {
       await commit({ type: action } as Action);
       return;
@@ -794,8 +977,7 @@ app.addEventListener("click", (event) => {
 window.addEventListener("hashchange", () => {
   const next = location.hash.slice(1) as Screen;
   if (screens.includes(next)) {
-    screen = next;
-    render();
+    navigate(next);
   }
 });
 window.addEventListener("beforeunload", (event) => {
@@ -807,13 +989,10 @@ window.addEventListener("beforeunload", (event) => {
 async function refresh() {
   if (projector) {
     const next = await read<PublicState>("public");
-    const matured = !!next?.endsAt && next.endsAt <= Date.now();
-    const key = `${next?.eventId}:${next?.revision}:${matured}`;
-    if (key !== lastPublicKey) {
-      publicData = next;
-      lastPublicKey = key;
-      renderProjector();
-    }
+    // Older asynchronous reads must not overwrite a more recent projection.
+    if (next && publicData && next.revision < publicData.revision) return;
+    publicData = next;
+    updateProjection();
   } else {
     const latest = await read<State>("state");
     if (latest && latest.revision > (state?.revision ?? -1)) {
@@ -822,8 +1001,45 @@ async function refresh() {
     }
   }
 }
-function renderProjector() {
-  app.innerHTML = `${stageHTML(publicData)}<div class="projector-tools"><button id="fullscreen">${icon("maximize")} Layar penuh</button><span id="projector-status">${publicData ? "Tersinkron dengan panel panitia" : "Menunggu sesi di browser ini"}</span></div>`;
+// Render and sound share one clock, independently of the storage polling interval.
+let lastProjectionData: PublicState | undefined;
+let lastProjectionScene = "";
+function updateProjection(now = Date.now()) {
+  const scene = publicData ? stageScene(publicData, now) : "waiting";
+  if (publicData !== lastProjectionData || scene !== lastProjectionScene) {
+    lastProjectionData = publicData;
+    lastProjectionScene = scene;
+    const key = stageKey(publicData, now);
+    if (key !== lastPublicKey) {
+      lastPublicKey = key;
+      renderProjector(now);
+    }
+  }
+  projectorAudio?.update(publicData, now);
+}
+function projectorFrame() {
+  updateProjection();
+  requestAnimationFrame(projectorFrame);
+}
+function updateAudioControls() {
+  const button = app.querySelector<HTMLButtonElement>(
+    "#enable-projector-audio",
+  );
+  const status = app.querySelector<HTMLElement>("#projector-audio-status");
+  if (!button || !status || !projectorAudio) return;
+  const ready = projectorAudio.ready;
+  button.hidden = ready;
+  status.textContent = ready
+    ? publicData?.soundEnabled
+      ? "Suara aktif"
+      : "Audio siap · suara nonaktif"
+    : "Klik sekali untuk menyiapkan audio";
+  app
+    .querySelector(".projector-tools")
+    ?.classList.toggle("needs-audio", !!publicData?.soundEnabled && !ready);
+}
+function renderProjector(now = Date.now()) {
+  app.innerHTML = `${stageHTML(publicData, false, now)}<div class="projector-tools"><button id="enable-projector-audio">${icon("volume-2")} Siapkan audio</button><span id="projector-audio-status"></span><button id="fullscreen">${icon("maximize")} Layar penuh</button></div>`;
   app.querySelector("#fullscreen")?.addEventListener("click", async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -835,8 +1051,27 @@ function renderProjector() {
       );
     }
   });
+  app
+    .querySelector<HTMLButtonElement>("#enable-projector-audio")
+    ?.addEventListener("click", async (event) => {
+      const button = event.currentTarget as HTMLButtonElement;
+      button.disabled = true;
+      button.textContent = "Memuat efek suara…";
+      try {
+        await projectorAudio?.unlock();
+        updateProjection();
+      } catch (error) {
+        toast((error as Error).message, true);
+      } finally {
+        button.disabled = false;
+        button.textContent = "Siapkan audio";
+        updateAudioControls();
+      }
+    });
+  updateAudioControls();
   enhance();
 }
+window.addEventListener("pagehide", () => projectorAudio?.dispose());
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) void refresh().catch((e) => toast(e.message, true));
 });
@@ -846,6 +1081,7 @@ async function boot() {
       document.body.classList.add("projector");
       await refresh();
       renderProjector();
+      requestAnimationFrame(projectorFrame);
     } else {
       state = await initialize();
       if (state.status !== "setup" && !location.hash) screen = "draw";

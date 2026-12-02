@@ -11,7 +11,8 @@ export type Gift = {
   name: string;
   quantity: number;
   minYears: Category;
-  photo: string;
+  /** Legacy backups may still contain a photo; it is never displayed. */
+  photo?: string;
 };
 export type Unit = Gift & { unitId: string };
 export type Award = {
@@ -49,7 +50,52 @@ export type Round = {
   callEndsAt?: number;
   absentCount: number;
   awardId?: string;
+  celebration?: { id: string; at: number };
 };
+export type Branding = {
+  mode: "text" | "logo";
+  text: string;
+  name: string;
+  subtitle: string;
+  logo: string;
+};
+export const defaultBranding = (): Branding => ({
+  mode: "text",
+  text: "S",
+  name: "SPIN",
+  subtitle: "Annual meeting",
+  logo: "",
+});
+export function validateBranding(b: Branding) {
+  assert(
+    b && ["text", "logo"].includes(b.mode),
+    "Pilihan identitas tidak valid.",
+  );
+  assert(
+    typeof b.text === "string" &&
+      b.text.trim().length > 0 &&
+      b.text.length <= 16,
+    "Teks simbol wajib diisi, maksimal 16 karakter.",
+  );
+  assert(
+    typeof b.name === "string" &&
+      b.name.trim().length > 0 &&
+      b.name.length <= 40,
+    "Nama identitas wajib diisi, maksimal 40 karakter.",
+  );
+  assert(
+    typeof b.subtitle === "string" && b.subtitle.length <= 60,
+    "Subjudul maksimal 60 karakter.",
+  );
+  assert(
+    typeof b.logo === "string" &&
+      b.logo.length <= 400000 &&
+      (!b.logo ||
+        /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(b.logo)),
+    "Logo harus PNG/JPEG/WebP, maksimal 280 KB.",
+  );
+  assert(b.mode !== "logo" || b.logo, "Unggah logo terlebih dahulu.");
+}
 export type State = {
   version: 1;
   id: string;
@@ -57,6 +103,8 @@ export type State = {
   title: string;
   date: string;
   duration: number;
+  soundEnabled?: boolean;
+  branding?: Branding;
   status: "setup" | "live" | "finished";
   people: Person[];
   gifts: Gift[];
@@ -83,10 +131,14 @@ export type Action =
   | { type: "settle" }
   | { type: "call" }
   | { type: "confirm" }
+  | { type: "celebrate" }
+  | { type: "sound"; enabled: boolean }
   | { type: "absent"; reason: string }
   | { type: "next" }
   | { type: "deactivate"; id: string; reason: string }
   | { type: "void"; id: string; reason: string; exclude: boolean }
+  | { type: "branding"; branding: Branding }
+  | { type: "reset-draw" }
   | { type: "new-event" };
 export const uid = () => crypto.randomUUID();
 export const localDate = () =>
@@ -109,6 +161,8 @@ export function initialState(): State {
     title: "Annual Meeting",
     date: localDate(),
     duration: 5,
+    soundEnabled: false,
+    branding: defaultBranding(),
     status: "setup",
     people: [],
     gifts: [],
@@ -205,15 +259,6 @@ export function validateGifts(rows: Gift[]) {
     assert(
       [0, 3, 5].includes(g.minYears),
       "Kategori harus Umum, ≥3 tahun, atau ≥5 tahun.",
-    );
-    assert(
-      typeof g.photo === "string" &&
-        (!g.photo ||
-          /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(
-            g.photo,
-          )) &&
-        g.photo.length <= 400000,
-      "Foto harus PNG/JPEG/WebP dengan ukuran maksimal 300 KB.",
     );
   }
   assert(
@@ -493,11 +538,30 @@ export function applyAction(
       s.awards.push(award);
       s.round.phase = "confirmed";
       s.round.awardId = award.id;
+      s.round.celebration = { id: uid(), at: now };
       s.round.callEndsAt = undefined;
       log(
         "Kemenangan dikonfirmasi",
         `${p.name} (${p.id}) — ${award.giftName}.`,
       );
+      break;
+    }
+    case "celebrate": {
+      live();
+      assert(
+        s.round.phase === "confirmed" &&
+          s.awards.some((a) => a.id === s.round.awardId && !a.voidedAt),
+        "Konfirmasikan kemenangan sebelum merayakan.",
+      );
+      s.round.celebration = { id: uid(), at: now };
+      break;
+    }
+    case "sound": {
+      assert(
+        typeof action.enabled === "boolean",
+        "Pengaturan suara tidak valid.",
+      );
+      s.soundEnabled = action.enabled;
       break;
     }
     case "absent": {
@@ -583,6 +647,24 @@ export function applyAction(
       if (activePeople(s).length && remainingUnits(s).length) s.status = "live";
       break;
     }
+    case "branding": {
+      validateBranding(action.branding);
+      s.branding = structuredClone(action.branding);
+      break;
+    }
+    case "reset-draw": {
+      s.id = uid();
+      s.status = "setup";
+      s.round = idleRound();
+      s.awards = [];
+      s.audit = [];
+      s.people = s.people.map(({ inactiveReason, ...person }) => person);
+      log(
+        "Undian direset",
+        "Data peserta, hadiah, dan pengaturan dipertahankan. Sesi sebelumnya diarsipkan.",
+      );
+      break;
+    }
     case "new-event": {
       quiet();
       const next = initialState();
@@ -590,7 +672,11 @@ export function applyAction(
       return next;
     }
   }
-  if (s.status === "live" && s.round.phase === "idle" && !activePeople(s).length) {
+  if (
+    s.status === "live" &&
+    s.round.phase === "idle" &&
+    !activePeople(s).length
+  ) {
     s.status = "finished";
     log("Acara selesai", "Tidak ada lagi peserta aktif setelah koreksi data.");
   }
@@ -622,6 +708,11 @@ export function parseBackup(text: string): State {
   );
   validatePeople(s.people, s.date);
   validateGifts(s.gifts);
+  if (s.branding !== undefined) validateBranding(s.branding);
+  assert(
+    s.soundEnabled === undefined || typeof s.soundEnabled === "boolean",
+    "Pengaturan suara cadangan tidak valid.",
+  );
   const units = new Set(
       s.gifts.flatMap((g) =>
         Array.from({ length: g.quantity }, (_, i) => `${g.id}:${i + 1}`),
@@ -727,6 +818,14 @@ export function parseBackup(text: string): State {
     assert(Number.isFinite(s.round.spinEndsAt), "Waktu spin tidak valid.");
   if (s.round.callEndsAt !== undefined)
     assert(Number.isFinite(s.round.callEndsAt), "Waktu panggilan tidak valid.");
+  if (s.round.celebration !== undefined)
+    assert(
+      s.round.phase === "confirmed" &&
+        typeof s.round.celebration.id === "string" &&
+        s.round.celebration.id.length > 0 &&
+        Number.isFinite(s.round.celebration.at),
+      "Data perayaan cadangan tidak valid.",
+    );
   if (s.round.phase === "confirmed")
     assert(
       s.awards.some(

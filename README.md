@@ -17,7 +17,7 @@ Buka alamat Local yang dicetak Vite. Klik **Buka layar proyektor** untuk membuka
 
 1. Isi nama acara, tanggal acuan masa kerja, dan durasi spin di **Persiapan**; simpan pengaturan.
 2. Tambahkan **Peserta** secara manual atau impor `.xlsx`. Gunakan template yang tersedia. Kolom: `id`, `nama`, `tanggal_bergabung`, `hadir`. Tanggal menggunakan `YYYY-MM-DD` atau sel tanggal Excel; kehadiran `Ya`/`Tidak`. ID wajib unik dan disimpan sebagai teks bila memiliki nol di depan.
-3. Tambahkan **Hadiah** secara manual atau impor `.xlsx`. Kolom: `nama`, `jumlah`, `kategori`. Kategori `Umum`, `3`, atau `5`. Foto PNG/JPEG/WebP opsional dapat ditambahkan secara manual, maksimal 280 KB.
+3. Tambahkan **Hadiah** secara manual (default Umum), lalu atur kategorinya lewat **Pengaturan**. Impor dan template Excel hadiah juga tersedia di Pengaturan; kolomnya `nama`, `jumlah`, `kategori` (Umum, 3, atau 5). Input foto hadiah sudah dihapus.
 4. Periksa kesiapan, unduh cadangan, lalu klik **Mulai acara & kunci data**.
 5. Jalankan **Spin hadiah → Spin nama → Konfirmasi pemenang → Putaran berikutnya**.
 6. Untuk kandidat yang tidak merespons, mulai timer 60 detik, lakukan tiga panggilan, lalu pilih **Tidak hadir, undi ulang**. Panitia memutuskan pembatalannya; timer tidak melakukan pembatalan otomatis.
@@ -34,6 +34,30 @@ Buka alamat Local yang dicetak Vite. Klik **Buka layar proyektor** untuk membuka
 - Konfirmasi menghabiskan satu unit. Hasil tersimpan sebelum animasi dimulai dan tidak dipilih ulang saat refresh. Undian berhenti ketika stok atau peserta aktif habis.
 - Setelah dimulai, penambahan/penghapusan peserta dan perubahan jumlah unit dikunci. Koreksi peserta, kategori/nama hadiah, atau tanggal acara memerlukan alasan dan hanya boleh di antara putaran. Kemenangan terdahulu tidak dihitung ulang.
 - Pembatalan kemenangan tercatat, mengembalikan unit, dan opsional menonaktifkan peserta. Pembatalan dapat membuka kembali acara yang sudah selesai jika tersedia peserta dan hadiah.
+
+## Pengaturan privat, identitas, dan reset
+
+Buka **Pengaturan**, masukkan password, lalu atur kategori setiap hadiah, impor Excel hadiah, logo/teks, atau lihat riwayat rinci. Password awal `12345`. Sebelum terbuka, halaman hanya berisi placeholder blur; data kategori tidak dirender. Akses dikunci kembali saat pindah halaman atau memuat ulang. Layar undian, daftar hadiah biasa, dan riwayat biasa tidak menampilkan rincian kategori.
+
+Password dikonfigurasi melalui `VITE_SETTINGS_PASSWORD` di `.env` (contoh tersedia di `.env.example`). Setelah mengubahnya, build ulang; untuk mode pengembangan, mulai ulang proses Vite saat akan digunakan. Ini pengunci tampilan aplikasi lokal, bukan autentikasi server: nilai konfigurasi masuk ke bundle browser. Jangan gunakan password akun lain untuk pengunci ini.
+
+Pada **Logo & teks**, pilih simbol teks atau unggah logo PNG/JPEG/WebP maksimal 280 KB. Teks simbol, nama identitas, dan subjudul bisa diubah. Identitas tersimpan dalam cadangan dan digunakan di header panitia serta layar pembuka/penutup proyektor. Beralih ke teks tidak menghapus logo yang sudah disimpan.
+
+Gunakan **Cadangan → Reset undian** untuk mencoba lagi. Setelah konfirmasi, hasil dan putaran dikosongkan, stok dipulihkan, peserta yang dikeluarkan diaktifkan kembali sesuai status hadir, dan sesi kembali ke persiapan. Peserta berstatus tidak hadir tetap tidak hadir. Daftar peserta/hadiah, kategori, tanggal, identitas, serta pengaturan suara tetap sama. Sesi lama otomatis diarsipkan di browser, termasuk jika reset dilakukan ketika spin masih berjalan. Tekan **Mulai acara & kunci data** untuk mencoba undian lagi.
+
+## Efek acara dan suara
+
+Setelah wheel hadiah berhenti, kotak hadiah bergoyang lalu terbuka selama sekitar 2,6 detik. Nama hadiah ditampilkan besar tanpa foto dan tetap di layar sampai panitia menekan **Spin nama**. Selama pengacakan nama, hadiah ditampilkan sebagai label kecil.
+
+Nama terpilih muncul dengan spotlight dan undangan menuju panggung. Confetti serta efek tepuk tangan hanya dimainkan setelah **Konfirmasi pemenang**. Tombol **Rayakan lagi** muncul pada putaran yang sudah dikonfirmasi; tombol ini mengulang efek tanpa mengundi ulang, mengubah pemenang, atau mengurangi stok.
+
+Saat wheel hadiah maupun nama berputar, seluruh rekaman `spin-ins/assets/sounds/spin.mp3` diputar sekali, termasuk pola klik yang melambat di dalam rekaman. Versi 3/5/8/10 detik disiapkan dengan time-stretch tanpa mengubah nada; tidak ada potongan klik yang diulang atau loop. Wheel tetap melambat pada akhir putaran. Hadiah reveal memakai cuplikan jingle **Game show intro** (4,5 detik); nama terpilih memakai `popup1.mp3` dari project referensi; perayaan setelah konfirmasi memakai **Game show uplifting** (8,5 detik) dengan aksen drum. Ketiganya berbeda, tanpa suara penonton, tepuk tangan, sorakan, atau vokal. Tidak ada oscillator atau noise generator yang dibuat browser.
+
+Suara awalnya nonaktif. Klik **Siapkan audio** sekali pada jendela proyektor, lalu gunakan **Suara aktif/nonaktif** di panel panitia. Tombol menyiapkan delapan file lokal, mendekodenya, dan baru menandai audio siap setelah semuanya berhasil. Jika pemuatan gagal, coba tombol itu lagi. Mute langsung menghentikan audio; unmute di tengah spin melanjutkan rekaman dari posisi putaran yang tersisa. Audio tidak diputar pada panel panitia; Web Locks membatasi satu keluaran proyektor pada browser yang mendukungnya.
+
+Berkas audio berada di `src/assets/audio/`, ikut build Vite dan precache service worker. Tidak ada permintaan ke situs penyedia saat aplikasi berjalan. Setelah aset aplikasi tersimpan, suara dapat digunakan offline. Sumber, perubahan file, dan ketentuan penggunaan dicatat di [SOURCES.md](src/assets/audio/SOURCES.md).
+
+Efek memakai waktu kejadian yang tersimpan, sehingga pembaruan timer atau kontrol suara tidak memulai ulang animasi. Efek yang sudah lewat tidak diputar ulang ketika membuka kembali sesi. Preferensi sistem untuk mengurangi gerakan menonaktifkan confetti dan gerakan pembukaan/spotlight.
 
 ## Penyimpanan dan koneksi
 
@@ -56,6 +80,10 @@ npm run build
 npm run test:offline
 npm run preview
 ```
+
+`node --import tsx tests/spin-feedback.browser.mjs` memeriksa hasil render audio sepanjang durasi 3/5/8/10 detik, sinkronisasi proyektor, dan tampilan wheel saat stok berkurang tanpa server.
+
+`node tests/settings.browser.mjs` menguji password, kategori, logo, reset dan arsip melalui request interception browser tanpa menyalakan server. `node --import tsx tests/effects.visual.mjs` memeriksa visual efek dan audio tanpa server.
 
 `npm run test:e2e` menggunakan Chromium dari Playwright. Pada mesin baru, jalankan `npx playwright install chromium` jika browser belum tersedia.
 

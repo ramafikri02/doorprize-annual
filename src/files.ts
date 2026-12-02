@@ -100,7 +100,6 @@ export async function importGifts(file: File): Promise<Gift[]> {
         : c.includes("5")
           ? 5
           : 0) as Gift["minYears"],
-      photo: "",
     };
   });
   validateGifts(gifts);
@@ -187,12 +186,12 @@ export function backup(state: State) {
     "application/json",
   );
 }
-export async function photoData(file: File): Promise<string> {
+export async function logoData(file: File): Promise<string> {
   assert(
     ["image/png", "image/jpeg", "image/webp"].includes(file.type),
-    "Foto harus PNG, JPEG, atau WebP.",
+    "Logo harus PNG, JPEG, atau WebP.",
   );
-  assert(file.size <= 290000, "Ukuran foto maksimal 280 KB.");
+  assert(file.size <= 290000, "Ukuran logo maksimal 280 KB.");
   const data = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));

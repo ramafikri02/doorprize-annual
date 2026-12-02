@@ -2,6 +2,7 @@ import {
   activePeople,
   applyAction,
   initialState,
+  defaultBranding,
   remainingUnits,
   uid,
   type Action,
@@ -20,9 +21,12 @@ export type PublicState = {
   targetId?: string;
   endsAt?: number;
   duration: number;
-  gift?: { name: string; photo: string };
+  gift?: { name: string };
   winner?: string;
   confirmed: boolean;
+  soundEnabled?: boolean;
+  branding?: State["branding"];
+  celebration?: { id: string; at: number };
 };
 export function publicState(s: State): PublicState {
   const r = s.round,
@@ -42,11 +46,14 @@ export function publicState(s: State): PublicState {
     targetId: giftWheel ? r.unit?.unitId : r.personId,
     endsAt: r.spinEndsAt,
     duration: s.duration,
-    gift: r.unit ? { name: r.unit.name, photo: r.unit.photo } : undefined,
+    gift: r.unit ? { name: r.unit.name } : undefined,
     winner: ["candidate", "confirmed", "name-spinning"].includes(r.phase)
       ? s.people.find((p) => p.id === r.personId)?.name
       : undefined,
     confirmed: r.phase === "confirmed",
+    soundEnabled: s.soundEnabled ?? false,
+    branding: s.branding ?? defaultBranding(),
+    celebration: r.phase === "confirmed" ? r.celebration : undefined,
   };
 }
 const DB = "spin-annual-meeting-v1";

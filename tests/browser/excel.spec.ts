@@ -68,7 +68,12 @@ test("Excel import validates whole batch, preserves dates and rejects duplicate 
     buffer: first,
   });
   await expect(page.getByRole("alert")).toContainText("sudah ada");
-  await page.getByRole("button", { name: "Hadiah", exact: true }).click();
+  await page.getByRole("button", { name: "Pengaturan", exact: true }).click();
+  await page.getByLabel("Password", { exact: true }).fill("12345");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Buka pengaturan", exact: true })
+    .click();
   const giftFile = await workbook(
     ["nama", "jumlah", "kategori"],
     [
@@ -90,7 +95,7 @@ test("Excel import validates whole batch, preserves dates and rejects duplicate 
     "2 jenis hadiah; 5 unit",
   );
   await page.getByRole("button", { name: "Tambahkan data" }).click();
-  await expect(page.getByText("2 jenis · 5 unit tersisa")).toBeVisible();
+  await expect(page.locator(".category-settings tbody tr")).toHaveCount(2);
   const download = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Template Excel", exact: true })
