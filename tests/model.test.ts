@@ -379,3 +379,127 @@ test("public wheels select the correct entry using positions without private IDs
     assert.notEqual(projected.targetId, round.round.personId ?? round.round.unit?.unitId);
   }
 });
+
+test("reactivating a participant from an older backup requires a reason and reopens the event if a gift remains", () => {
+  const setup = fixture();
+  setup.people = setup.people.slice(0, 1);
+  const single = act(setup, { type: "start" });
+  const finished = act(single, { type: "deactivate", id: "A", reason: "Salah pilih status" });
+  assert.equal(finished.status, "finished");
+  const restored = parseBackup(JSON.stringify(finished));
+  assert.throws(() => act(restored, { type: "reactivate", id: "A", reason: "    " }), /alasan/);
+  const corrected = act(restored, {
+    type: "reactivate",
+    id: "A",
+    reason: "  Peserta masih di lokasi  ",
+  });
+  assert.equal(corrected.status, "live");
+  assert.equal(corrected.round.phase, "idle");
+  assert.deepEqual(activePeople(corrected).map((p) => p.id), ["A"]);
+  assert.deepEqual(corrected.awards, finished.awards);
+  assert.equal(remainingUnits(corrected).length, remainingUnits(finished).length);
+  assert.equal(corrected.audit.at(-1)?.type, "Peserta diaktifkan kembali");
+  assert.equal(corrected.audit.at(-1)?.reason, "Peserta masih di lokasi");
+  assert.match(corrected.audit.at(-1)?.detail ?? "", /Senior A \(A\)/);
+});
+
+test("a candidate excluded as absent can be reactivated only between rounds", () => {
+  const ready = selectGift(start());
+  const pending = candidate(ready);
+  const excluded = act(pending, { type: "absent", reason: "Panggilan terlewat" });
+  const reactivate = { type: "reactivate", id: "A", reason: "Peserta sudah ditemukan" } as const;
+  const drawing = act(excluded, { type: "spin-name" });
+  for (const phase of [excluded, drawing, act(drawing, { type: "settle" })]) {
+    assert.throws(() => act(phase, reactivate), /Selesaikan putaran/);
+  }
+  const awarded = act(act(drawing, { type: "settle" }), { type: "confirm" });
+  const corrected = act(awarded, reactivate);
+  assert.equal(corrected.round.phase, "confirmed");
+  assert.deepEqual(corrected.awards, awarded.awards);
+  assert.ok(activePeople(corrected).some((p) => p.id === "A"));
+});
+
+test("reactivating with no prizes left keeps the event finished", () => {
+  const setup = fixture();
+  setup.gifts = setup.gifts.slice(0, 1);
+  const live = act(act(setup, { type: "start" }), {
+    type: "deactivate",
+    id: "B",
+    reason: "Salah pilih status",
+  });
+  const finished = act(award(live), { type: "next" });
+  const corrected = act(finished, {
+    type: "reactivate",
+    id: "B",
+    reason: "Peserta datang kembali",
+  });
+  assert.equal(corrected.status, "finished");
+  assert.deepEqual(corrected.awards, finished.awards);
+  assert.equal(corrected.people.find((p) => p.id === "B")?.inactiveReason, undefined);
+});
+
+test("attendance is immediate in setup and audited with a reason after an event starts", () => {
+  const absent = { type: "attendance", id: "A", present: false } as const;
+  const prepared = act(fixture(), absent);
+  assert.equal(prepared.people[0].present, false);
+  assert.equal(prepared.audit.length, 0);
+  const live = act(prepared, { type: "start" });
+  const present = { ...absent, present: true } as const;
+  assert.throws(() => act(live, present), /alasan/);
+  const checkedIn = act(live, { ...present, reason: "  Peserta sudah check-in  " });
+  assert.ok(activePeople(checkedIn).some((p) => p.id === "A"));
+  assert.equal(checkedIn.audit.at(-1)?.type, "Perubahan kehadiran");
+  assert.equal(checkedIn.audit.at(-1)?.reason, "Peserta sudah check-in");
+  assert.match(checkedIn.audit.at(-1)?.detail ?? "", /Senior A \(A\).*Tidak hadir → Hadir/);
+});
+
+test("attendance cannot change during an active round or for winners and inactive participants", () => {
+  const update = { type: "attendance", id: "A", present: false, reason: "Koreksi daftar hadir" } as const;
+  const live = start();
+  const spinning = act(live, { type: "spin-gift" });
+  const ready = act(spinning, { type: "settle" });
+  const selectingName = act(ready, { type: "spin-name" });
+  const pending = act(selectingName, { type: "settle" });
+  for (const state of [spinning, ready, selectingName, pending]) {
+    assert.throws(() => act(state, update), /Selesaikan putaran/);
+  }
+  const confirmed = act(pending, { type: "confirm" });
+  assert.throws(() => act(confirmed, update), /sudah menang/);
+  assert.throws(
+    () => act(confirmed, {
+      type: "people",
+      rows: [{ ...confirmed.people[0], present: false }],
+      reason: "Koreksi data pemenang",
+    }),
+    /sudah menang/,
+  );
+  const inactive = act(live, { type: "deactivate", id: "A", reason: "Peserta sudah pulang" });
+  assert.throws(() => act(inactive, update), /nonaktif/);
+});
+
+test("reactivation preserves attendance, and check-in can reopen an event with stock", () => {
+  const s = fixture();
+  const absent = act(s, { type: "attendance", id: "A", present: false });
+  const live = act({ ...absent, people: absent.people.slice(0, 2) }, { type: "start" });
+  const inactive = act(live, { type: "deactivate", id: "A", reason: "Salah memilih peserta" });
+  const finished = act(inactive, {
+    type: "attendance", id: "B", present: false, reason: "Peserta telah pulang",
+  });
+  assert.equal(finished.status, "finished");
+  const restored = act(finished, { type: "reactivate", id: "A", reason: "Koreksi status nonaktif" });
+  assert.equal(restored.people[0].present, false);
+  assert.equal(restored.status, "finished");
+  const corrections: Action[] = [
+    { type: "attendance", id: "A", present: true, reason: "Peserta hadir kembali" },
+    {
+      type: "people",
+      rows: [{ ...restored.people[0], present: true }],
+      reason: "Peserta hadir kembali",
+    },
+  ];
+  for (const correction of corrections) {
+    const checkedIn = act(restored, correction);
+    assert.equal(checkedIn.status, "live");
+    assert.deepEqual(activePeople(checkedIn).map((p) => p.id), ["A"]);
+  }
+});

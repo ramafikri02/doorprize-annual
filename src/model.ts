@@ -138,6 +138,8 @@ export type Action =
   | { type: "absent"; reason: string }
   | { type: "next" }
   | { type: "deactivate"; id: string; reason: string }
+  | { type: "reactivate"; id: string; reason: string }
+  | { type: "attendance"; id: string; present: boolean; reason?: string }
   | { type: "void"; id: string; reason: string; exclude: boolean }
   | { type: "branding"; branding: Branding }
   | { type: "reset-draw" }
@@ -344,6 +346,14 @@ export function applyAction(
     assert(r && r.trim().length >= 5, "Tuliskan alasan minimal 5 karakter.");
     return r.trim();
   };
+  const reopenIfReady = () => {
+    if (
+      s.status === "finished" &&
+      activePeople(s).length &&
+      remainingUnits(s).length
+    )
+      s.status = "live";
+  };
   const live = () =>
     assert(s.status === "live", "Undian belum dimulai atau sudah selesai.");
   const choose = <T>(list: T[]) => {
@@ -392,8 +402,15 @@ export function applyAction(
       }
       validatePeople(action.rows, s.date);
       const byId = new Map(s.people.map((p) => [p.id, p]));
+      const winners = new Set(activeAwards(s).map((award) => award.personId));
+      let checkedIn = false;
       for (const p of action.rows) {
         const old = byId.get(p.id);
+        assert(
+          !winners.has(p.id) || old?.present === p.present,
+          "Status hadir peserta yang sudah menang tidak dapat diubah.",
+        );
+        if (old && !old.present && p.present && !old.inactiveReason) checkedIn = true;
         byId.set(p.id, {
           ...p,
           ...(old?.inactiveReason
@@ -409,6 +426,7 @@ export function applyAction(
       }
       s.people = [...byId.values()];
       validatePeople(s.people, s.date);
+      if (checkedIn) reopenIfReady();
       break;
     }
     case "gift": {
@@ -641,6 +659,41 @@ export function applyAction(
       }
       break;
     }
+    case "attendance":
+    case "reactivate": {
+      quiet();
+      const person = s.people.find((p) => p.id === action.id);
+      assert(person, "Peserta tidak ditemukan.");
+      assert(
+        !activeAwards(s).some((a) => a.personId === person.id),
+        "Peserta sudah menang.",
+      );
+      const participant = `${person.name} (${person.id})`;
+      if (action.type === "reactivate") {
+        assert(person.inactiveReason, "Peserta sudah aktif.");
+        const explanation = reason(action.reason);
+        delete person.inactiveReason;
+        log("Peserta diaktifkan kembali", participant, explanation);
+      } else {
+        assert(
+          !person.inactiveReason,
+          "Aktifkan kembali peserta yang nonaktif terlebih dahulu.",
+        );
+        assert(typeof action.present === "boolean", "Status hadir tidak valid.");
+        if (s.status !== "setup") {
+          const before = person.present ? "Hadir" : "Tidak hadir";
+          const after = action.present ? "Hadir" : "Tidak hadir";
+          log(
+            "Perubahan kehadiran",
+            `${participant}: ${before} → ${after}`,
+            reason(action.reason),
+          );
+        }
+        person.present = action.present;
+      }
+      reopenIfReady();
+      break;
+    }
     case "void": {
       assert(s.status !== "setup", "Belum ada kemenangan.");
       quiet();
@@ -656,7 +709,7 @@ export function applyAction(
         action.reason,
       );
       if (s.round.awardId === a.id) s.round = idleRound();
-      if (activePeople(s).length && remainingUnits(s).length) s.status = "live";
+      reopenIfReady();
       break;
     }
     case "branding": {

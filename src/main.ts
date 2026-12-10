@@ -128,6 +128,15 @@ let screen: Screen = screens.includes(location.hash.slice(1) as Screen)
   : "setup";
 let settingsUnlocked = false;
 const settingsPassword = import.meta.env.VITE_SETTINGS_PASSWORD || "12345";
+const peopleStatusLabels = {
+  all: "Semua",
+  present: "Hadir",
+  absent: "Tidak hadir",
+  won: "Sudah menang",
+  inactive: "Nonaktif",
+};
+type PeopleFilter = keyof typeof peopleStatusLabels;
+let peopleFilter: PeopleFilter = "all";
 let search = "",
   peoplePage = 0,
   historyPage = 0;
@@ -325,26 +334,66 @@ function drawView() {
   return `<div class="statline"><span><strong>${activeCount}</strong> peserta aktif</span><span><strong>${remainingUnits(state).length}</strong> unit tersisa</span><span><strong>${activeAwards(state).length}</strong> pemenang</span></div><div class="draw-grid"><div class="stage-preview"><div class="preview-label"><span>PRATINJAU LAYAR ACARA</span><span>Tampilan publik</span></div>${stageHTML(publicState(state), true)}</div><section class="panel draw-control"><div class="steps"><span class="${["idle", "gift-spinning"].includes(r.phase) ? "on" : ""}">1 Hadiah</span><span class="${["gift-ready", "name-spinning"].includes(r.phase) ? "on" : ""}">2 Nama</span><span class="${pending || confirmed ? "on" : ""}">3 Konfirmasi</span></div><div><span class="overline">${ended ? "ACARA SELESAI" : confirmed ? "KEMENANGAN DICATAT" : pending ? "MENUNGGU KONFIRMASI" : "PUTARAN " + (state.awards.length + 1)}</span><h3 class="control-value">${ended ? "Terima kasih!" : pending || confirmed ? esc(candidate?.name) : r.phase === "gift-spinning" ? "Hadiah sedang diundi" : unit ? esc(unit.name) : "Belum ada hadiah"}</h3>${pending || confirmed ? `<p>${esc(candidate?.id)} · ${esc(unit?.name)}</p>` : ""}</div>${ended ? `<div class="notice">${!remainingUnits(state).length ? "Seluruh hadiah telah dibagikan." : "Peserta aktif sudah habis. Hadiah tersisa tetap tercatat."}</div>${btn("Lihat hasil", "go-history")}` : confirmed ? '<div class="notice success">Peserta keluar dari undian. Satu unit hadiah sudah dibagikan.</div>' : "<p>Siapkan putaran, lalu konfirmasikan pemenang setelah hadir di panggung.</p>"}<div class="draw-actions">${pending ? `<div class="timer-panel"><span>Panggilan MC · maksimal 3 kali</span><strong id="call-timer">${callTimer(r.callEndsAt)}</strong></div>${btn(r.callEndsAt ? "Ulangi timer 60 detik" : "Mulai timer 60 detik", "call")}` : ""}${btn(spinning ? icon("loader-circle") + label : label, action, "primary block", ended || spinning || noSpin)}${recapButton}${confirmed && !ended && !state.recapOpen ? btn(icon("party-popper") + " Rayakan lagi", "celebrate", "celebrate-button") : ""}${pending ? `${btn("Tidak hadir, undi ulang", "absent", "danger")}<small>Peserta dikeluarkan; hadiah tetap sama.</small>` : ""}</div></section></div><div class="recent"><span>HASIL TERAKHIR</span><strong>${latest ? esc(latest.personName + " · " + latest.giftName) : "Belum ada kemenangan dikonfirmasi"}</strong></div>`;
 }
 function peopleView() {
-  const live = state.status !== "setup",
-    winners = new Set(activeAwards(state).map((a) => a.personId));
-  const filtered = state.people.filter((p) =>
-    `${p.id} ${p.name}`.toLowerCase().includes(search.toLowerCase()),
-  );
+  const live = state.status !== "setup";
+  const locked = !quiet();
+  const winners = new Set(activeAwards(state).map((award) => award.personId));
+  const query = search.trim().toLowerCase();
+  const counts = { all: 0, present: 0, absent: 0, won: 0, inactive: 0 };
+  const filtered: { person: Person; status: Exclude<PeopleFilter, "all"> }[] = [];
+  for (const person of state.people) {
+    if (!`${person.id} ${person.name}`.toLowerCase().includes(query)) continue;
+    const status = winners.has(person.id)
+      ? "won"
+      : person.inactiveReason
+        ? "inactive"
+        : person.present
+          ? "present"
+          : "absent";
+    counts.all++;
+    counts[status]++;
+    if (peopleFilter === "all" || peopleFilter === status)
+      filtered.push({ person, status });
+  }
+  const filters = (Object.keys(peopleStatusLabels) as PeopleFilter[])
+    .map((status) =>
+      `<button type="button" data-action="people-filter" data-id="${status}" aria-pressed="${peopleFilter === status}">${peopleStatusLabels[status]} <span class="badge">${counts[status]}</span></button>`,
+    )
+    .join("");
   const pages = Math.max(1, Math.ceil(filtered.length / 50));
   peoplePage = Math.min(peoplePage, pages - 1);
-  return `<div class="toolbar"><label class="search">${icon("search")}<input id="people-search" aria-label="Cari nama atau ID karyawan" placeholder="Cari nama atau ID karyawan" value="${esc(search)}"></label><div class="actions">${btn("Template Excel", "template-people")}${btn("Impor Excel", "import-people", "", live)}${btn(icon("plus") + " Tambah peserta", "add-person", "primary", live)}</div></div>${live ? '<div class="notice compact">Data dikunci. Koreksi memerlukan alasan dan tidak mengubah hasil kemenangan sebelumnya.</div>' : ""}${table(
-    ["Karyawan", "Tanggal bergabung", "Masa kerja", "Status", "Tindakan"],
-    filtered
-      .slice(peoplePage * 50, peoplePage * 50 + 50)
-      .map((p) => [
-        esc(p.name) + `<small>${esc(p.id)}</small>`,
-        esc(p.joined),
-        `${Math.max(0, yearsAt(p.joined, state.date))} tahun`,
-        `<span class="badge ${winners.has(p.id) ? "green" : ""}">${winners.has(p.id) ? "Sudah menang" : p.inactiveReason ? "Nonaktif" : p.present ? "Hadir" : "Tidak hadir"}</span>${p.inactiveReason ? `<small>${esc(p.inactiveReason)}</small>` : ""}`,
-        `<div class="row-actions">${btn(live ? "Koreksi" : "Edit", "edit-person", "", live && !quiet(), p.id)}${!live ? btn("Hapus", "delete-person", "danger", false, p.id) : !p.inactiveReason && !winners.has(p.id) ? btn("Nonaktifkan", "deactivate", "", !quiet() || state.status === "finished", p.id) : ""}</div>`,
-      ]),
-    "Belum ada peserta yang cocok",
-  )}<div class="pagination"><span>${filtered.length} peserta${pages > 1 ? ` · halaman ${peoplePage + 1}/${pages}` : ""}</span>${pages > 1 ? `<div>${btn("Sebelumnya", "people-prev", "", peoplePage === 0)}${btn("Berikutnya", "people-next", "", peoplePage >= pages - 1)}</div>` : ""}</div>`;
+  const rows = filtered
+    .slice(peoplePage * 50, peoplePage * 50 + 50)
+    .map(({ person, status }) => {
+      const { id, name, joined, inactiveReason, present } = person;
+      const attendance = status === "won"
+        ? ""
+        : status === "inactive"
+          ? btn("Aktifkan kembali", "reactivate", "", locked, id)
+          : btn(
+              present ? "Tandai tidak hadir" : "Tandai hadir",
+              present ? "mark-absent" : "mark-present",
+              "",
+              locked,
+              id,
+            );
+      const otherAction = !live
+        ? btn("Hapus", "delete-person", "danger", false, id)
+        : status === "present" || status === "absent"
+          ? btn("Nonaktifkan", "deactivate", "", locked || state.status === "finished", id)
+          : "";
+      return [
+        esc(name) + `<small>${esc(id)}</small>`,
+        esc(joined),
+        `${Math.max(0, yearsAt(joined, state.date))} tahun`,
+        `<span class="badge ${status === "won" ? "green" : ""}">${peopleStatusLabels[status]}</span>${inactiveReason ? `<small>${esc(inactiveReason)}</small>` : ""}`,
+        `<div class="row-actions">${attendance}${btn(live ? "Koreksi" : "Edit", "edit-person", "", locked, id)}${otherAction}</div>`,
+      ];
+    });
+  return `<div class="toolbar"><label class="search">${icon("search")}<input id="people-search" aria-label="Cari nama atau ID karyawan" placeholder="Cari nama atau ID karyawan" value="${esc(search)}"></label><div class="actions">${btn("Template Excel", "template-people")}${btn("Impor Excel", "import-people", "", live)}${btn(icon("plus") + " Tambah peserta", "add-person", "primary", live)}</div></div>
+  <div class="people-filters" role="group" aria-label="Filter status peserta">${filters}</div>
+  ${live ? `<div class="notice compact">${locked ? "Selesaikan putaran untuk mengubah status peserta." : "Koreksi peserta setelah acara dimulai memerlukan alasan."}</div>` : ""}
+  ${table(["Karyawan", "Tanggal bergabung", "Masa kerja", "Status", "Tindakan"], rows, "Belum ada peserta yang cocok")}
+  <div class="pagination"><span>${filtered.length} peserta${pages > 1 ? ` · halaman ${peoplePage + 1}/${pages}` : ""}</span>${pages > 1 ? `<div>${btn("Sebelumnya", "people-prev", "", peoplePage === 0)}${btn("Berikutnya", "people-next", "", peoplePage >= pages - 1)}</div>` : ""}</div>`;
 }
 function giftsView() {
   const live = state.status !== "setup",
@@ -575,9 +624,11 @@ function render() {
 function editPerson(id?: string) {
   const old = state.people.find((p) => p.id === id),
     live = state.status !== "setup";
+  const hasWon =
+    !!old && activeAwards(state).some((award) => award.personId === old.id);
   modal(
     old ? (live ? "Koreksi peserta" : "Edit peserta") : "Tambah peserta",
-    `${field("ID karyawan", `<input name="id" required maxlength="80" value="${esc(old?.id)}" ${old ? "readonly" : ""}>`)}${field("Nama lengkap", `<input name="name" required maxlength="150" value="${esc(old?.name)}">`)}${field("Tanggal bergabung", `<input type="date" name="joined" required max="${esc(state.date)}" value="${esc(old?.joined)}">`)}<label class="checkbox"><input name="present" type="checkbox" ${old ? (old.present ? "checked" : "") : "checked"}> Sudah dikonfirmasi hadir</label>${live ? reasonField() : ""}${modalActions()}`,
+    `${field("ID karyawan", `<input name="id" required maxlength="80" value="${esc(old?.id)}" ${old ? "readonly" : ""}>`)}${field("Nama lengkap", `<input name="name" required maxlength="150" value="${esc(old?.name)}">`)}${field("Tanggal bergabung", `<input type="date" name="joined" required max="${esc(state.date)}" value="${esc(old?.joined)}">`)}<label class="checkbox"><input name="present" type="checkbox" ${(old?.present ?? true) ? "checked" : ""} ${hasWon ? "disabled" : ""}> Sudah dikonfirmasi hadir</label>${live ? reasonField() : ""}${modalActions()}`,
     async (f) => {
       if (!old)
         assert(
@@ -591,12 +642,41 @@ function editPerson(id?: string) {
             id: String(f.get("id")).trim(),
             name: String(f.get("name")).trim(),
             joined: String(f.get("joined")),
-            present: f.has("present"),
+            present: hasWon && old ? old.present : f.has("present"),
           },
         ],
         reason: String(f.get("reason") ?? ""),
       });
     },
+  );
+}
+function changePersonStatus(
+  id: string,
+  action: "mark-present" | "mark-absent" | "reactivate",
+) {
+  const person = state.people.find((p) => p.id === id);
+  if (!person) return;
+
+  const reactivating = action === "reactivate";
+  const present = action === "mark-present";
+  const label = reactivating
+    ? "Aktifkan kembali"
+    : present ? "Tandai hadir" : "Tandai tidak hadir";
+  const change = (reason = ""): Action =>
+    reactivating
+      ? { type: "reactivate", id, reason }
+      : { type: "attendance", id, present, reason };
+  if (state.status === "setup" && !reactivating) {
+    void safe(() => commit(change()));
+    return;
+  }
+  const note = reactivating && !person.present
+    ? "<p>Tandai hadir jika peserta sudah datang.</p>"
+    : "";
+  modal(
+    `${label} peserta?`,
+    `<p><strong>${esc(person.name)}</strong> · ${esc(person.id)}</p>${note}${reasonField()}${modalActions(label)}`,
+    async (form) => commit(change(String(form.get("reason")))),
   );
 }
 function editGift(id?: string) {
@@ -774,6 +854,10 @@ app.addEventListener("click", (event) => {
     );
     return;
   }
+  if (action === "mark-present" || action === "mark-absent" || action === "reactivate") {
+    if (id) changePersonStatus(id, action);
+    return;
+  }
   if (action === "deactivate") {
     modal(
       "Nonaktifkan peserta",
@@ -925,6 +1009,15 @@ app.addEventListener("click", (event) => {
         });
       },
     );
+    return;
+  }
+  if (action === "people-filter" && id && Object.hasOwn(peopleStatusLabels, id)) {
+    peopleFilter = id as PeopleFilter;
+    peoplePage = 0;
+    render();
+    app.querySelector<HTMLButtonElement>(
+      `[data-action="people-filter"][data-id="${peopleFilter}"]`,
+    )?.focus();
     return;
   }
   if (action === "people-prev" || action === "people-next") {

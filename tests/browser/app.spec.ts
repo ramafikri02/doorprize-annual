@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { initialState, type State } from "../../src/model";
-async function sample(page: Page) {
+async function prepareSample(page: Page) {
   await page.goto("/");
   await page
     .getByRole("button", { name: "Isi data contoh", exact: true })
@@ -12,11 +12,17 @@ async function sample(page: Page) {
   await expect(page.getByText("8 peserta terdaftar")).toBeVisible();
   await page.getByLabel("Durasi setiap spin").selectOption("3");
   await page.getByRole("button", { name: "Simpan pengaturan" }).click();
+}
+async function startEvent(page: Page) {
   await page.getByRole("button", { name: "Mulai acara & kunci data" }).click();
   await page.getByRole("button", { name: "Mulai & kunci data" }).click();
   await expect(
     page.getByRole("button", { name: "Spin hadiah", exact: true }),
   ).toBeVisible();
+}
+async function sample(page: Page) {
+  await prepareSample(page);
+  await startEvent(page);
 }
 test("separate projector synchronizes, reload preserves selected draw, confirmation persists", async ({
   page,
@@ -386,4 +392,114 @@ test("closing screen automatically shows and scrolls a long recap", async ({
       height: document.documentElement.scrollHeight,
     }))).toEqual({ width, height });
   }
+});
+
+test("table attendance saves in setup and status counts follow search", async ({ page }) => {
+  await prepareSample(page);
+  await page.getByRole("button", { name: "Peserta", exact: true }).click();
+  const filters = page.getByRole("group", { name: "Filter status peserta" });
+  const andi = page.getByRole("row").filter({ hasText: "Andi Pratama" });
+
+  await expect(filters.getByRole("button", { name: "Semua 8" })).toHaveAttribute("aria-pressed", "true");
+  await andi.getByRole("button", { name: "Tandai tidak hadir", exact: true }).click();
+  await expect(andi.getByRole("button", { name: "Tandai hadir", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.reload();
+
+  await expect(filters.getByRole("button", { name: "Hadir 7", exact: true })).toBeVisible();
+  await filters.getByRole("button", { name: "Tidak hadir 1", exact: true }).click();
+  await expect(andi).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "Budi Santoso" })).toHaveCount(0);
+
+  const search = page.getByRole("textbox", { name: "Cari nama atau ID karyawan" });
+  await search.fill("EMP-002");
+  await expect(page.getByText("Belum ada peserta yang cocok")).toBeVisible();
+  await expect(filters.getByRole("button", { name: "Tidak hadir 0", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(filters.getByRole("button", { name: "Sudah menang 0", exact: true })).toBeVisible();
+  await expect(filters.getByRole("button", { name: "Nonaktif 0", exact: true })).toBeVisible();
+  await filters.getByRole("button", { name: "Hadir 1", exact: true }).click();
+  await expect(page.getByRole("row").filter({ hasText: "Budi Santoso" })).toBeVisible();
+  await expect(andi).toHaveCount(0);
+});
+
+test("table protects active draws and winners, logs corrections, and reopens the event", async ({ page }) => {
+  const fixture: State = {
+    ...initialState(),
+    date: "2026-11-05",
+    duration: 3,
+    people: [
+      { id: "A", name: "Andi Pratama", joined: "2020-01-01", present: true },
+      { id: "B", name: "Budi Santoso", joined: "2020-01-01", present: true },
+    ],
+    gifts: [{ id: "voucher", name: "Voucher", quantity: 2, minYears: 0 }],
+  };
+  await page.goto("/#backup");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Pulihkan cadangan" }).click();
+  await (await chooser).setFiles({
+    name: "peserta.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await page.getByRole("button", { name: "Pulihkan sesi" }).click();
+  await startEvent(page);
+
+  const andi = page.getByRole("row").filter({ hasText: "Andi Pratama" });
+  const budi = page.getByRole("row").filter({ hasText: "Budi Santoso" });
+  const people = page.getByRole("button", { name: "Peserta", exact: true });
+  const draw = page.getByRole("button", { name: "Undian", exact: true });
+  const dialog = page.getByRole("dialog");
+  const reason = dialog.getByRole("textbox", { name: "Alasan koreksi" });
+  const completeCorrection = async (label: string, value: string) => {
+    await expect(reason).toBeVisible();
+    await reason.fill(value);
+    await dialog.getByRole("button", { name: label, exact: true }).click();
+    await expect(dialog).toBeHidden();
+  };
+
+  await people.click();
+  await budi.getByRole("button", { name: "Tandai tidak hadir", exact: true }).click();
+  await expect(reason).toHaveAttribute("required", "");
+  await dialog.getByRole("button", { name: "Tandai tidak hadir", exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await completeCorrection("Tandai tidak hadir", "Peserta belum datang");
+
+  await draw.click();
+  await page.getByRole("button", { name: "Spin hadiah", exact: true }).click();
+  await people.click();
+  await expect(budi.getByRole("button", { name: "Tandai hadir", exact: true })).toBeDisabled();
+  await draw.click();
+  await page.getByRole("button", { name: "Spin nama", exact: true }).click();
+  await page.getByRole("button", { name: "Konfirmasi pemenang", exact: true }).click();
+
+  await people.click();
+  await expect(andi.getByText("Sudah menang", { exact: true })).toBeVisible();
+  await expect(andi.getByRole("button", { name: /Tandai/ })).toHaveCount(0);
+  await andi.getByRole("button", { name: "Koreksi", exact: true }).click();
+  await expect(dialog.getByRole("checkbox", { name: "Sudah dikonfirmasi hadir" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Batal", exact: true }).click();
+  await budi.getByRole("button", { name: "Tandai hadir", exact: true }).click();
+  await completeCorrection("Tandai hadir", "Peserta sudah datang");
+
+  await draw.click();
+  await page.getByRole("button", { name: "Putaran berikutnya", exact: true }).click();
+  await page.getByRole("button", { name: "Spin hadiah", exact: true }).click();
+  await page.getByRole("button", { name: "Spin nama", exact: true }).click();
+  await page.getByRole("button", { name: "Tidak hadir, undi ulang", exact: true }).click();
+  await dialog.getByRole("button", { name: "Keluarkan & siapkan undi ulang" }).click();
+  await expect(page.getByRole("button", { name: "Undian selesai", exact: true })).toBeVisible();
+
+  await people.click();
+  await page.getByRole("button", { name: "Nonaktif 1", exact: true }).click();
+  await budi.getByRole("button", { name: "Aktifkan kembali", exact: true }).click();
+  await expect(reason).toHaveAttribute("required", "");
+  await completeCorrection("Aktifkan kembali", "Peserta ternyata ada di lokasi");
+  await expect(page.getByRole("button", { name: "Nonaktif 0", exact: true })).toBeVisible();
+  await draw.click();
+  await expect(page.getByRole("button", { name: "Spin hadiah", exact: true })).toBeEnabled();
+
+  await page.getByRole("button", { name: "Riwayat", exact: true }).click();
+  await expect(page.getByRole("cell", { name: "Perubahan kehadiran", exact: true })).toHaveCount(2);
+  await expect(page.getByRole("cell", { name: "Peserta diaktifkan kembali", exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: /Andi Pratama/ })).toBeVisible();
 });

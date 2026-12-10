@@ -417,6 +417,25 @@ svg.lucide {
   margin: 0;
   font-size: 12px;
 }
+.people-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.people-filters button {
+  gap: 8px;
+  font-size: 12px;
+}
+.people-filters button[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: white;
+}
+.people-filters .badge {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
 .search {
   display: flex;
   align-items: center;
