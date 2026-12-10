@@ -107,6 +107,18 @@ export async function read<T>(key: string): Promise<T | undefined> {
     req.onerror = () => reject(req.error);
   });
 }
+export async function write<T>(key: string, value: T): Promise<void> {
+  const database = await db();
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction("documents", "readwrite");
+    tx.oncomplete = () => {
+      notify();
+      resolve();
+    };
+    tx.onabort = () => reject(tx.error);
+    tx.objectStore("documents").put(value, key);
+  });
+}
 let legacyProjection: PublicState | undefined;
 export async function readPublicState(): Promise<PublicState | undefined> {
   const projected = await read<PublicState>("public");

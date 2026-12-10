@@ -26,6 +26,8 @@ import {
   Sparkles,
   X,
 } from "lucide";
+import { AutomaticBackup } from "./automatic-backup";
+import { backupReminder, markBackupDownloaded } from "./backup-reminder";
 import {
   activeAwards,
   activePeople,
@@ -166,6 +168,49 @@ function toast(message: string, error = false) {
     error ? 15000 : 5000,
   );
 }
+const automaticBackup = projector ? undefined : new AutomaticBackup(
+  updateAutomaticBackup,
+  (message) => toast(message, true),
+);
+const backupTime = new Intl.DateTimeFormat("id-ID", {
+  timeZone: "Asia/Jakarta",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+function updateAutomaticBackup() {
+  if (!automaticBackup) return;
+  const { status, savedAt, supported, hasTarget, busy, error } = automaticBackup;
+  const label = status === "active"
+    ? `Cadangan otomatis aktif${savedAt ? ` · terakhir ${backupTime.format(savedAt).replace(".", ":")}` : ""}`
+    : status === "permission" ? "Perlu izin ulang" : "Cadangan otomatis nonaktif";
+  const disabled = busy ? ' disabled=""' : "";
+  const choose = `<button type="button" data-backup-choice="choose"${disabled}>${hasTarget ? "Ganti lokasi cadangan" : "Aktifkan cadangan otomatis"}</button>`;
+  const resume = hasTarget && status !== "active"
+    ? `<button type="button" data-backup-choice="resume"${disabled}>${status === "permission" ? "Izinkan ulang" : "Coba lagi"}</button>`
+    : "";
+  for (const container of document.querySelectorAll<HTMLElement>("[data-automatic-backup]")) {
+    const content = container.dataset.automaticBackup === "header"
+      ? `<span role="status">${label}</span>${resume}`
+      : !supported
+        ? (container.dataset.automaticBackup === "backup" ? "<small>Browser ini mendukung cadangan lewat unduhan JSON.</small>" : "")
+        : status === "active" ? `<small>${label}</small>` : resume + choose;
+    const detail = container.dataset.automaticBackup !== "header" && supported
+      ? `<small>Biarkan panel panitia terbuka agar cadangan terus diperbarui.</small>${error ? `<small>${esc(error)}</small>` : ""}`
+      : "";
+    if (container.innerHTML !== content + detail) container.innerHTML = content + detail;
+  }
+}
+document.addEventListener("click", (event) => {
+  const button = (event.target as Element).closest<HTMLButtonElement>("[data-backup-choice]");
+  if (!button || button.disabled || !automaticBackup) return;
+  if (button.dataset.backupChoice === "resume") void automaticBackup.resume();
+  else void automaticBackup.choose(state);
+});
+function setState(next: State) {
+  state = next;
+  automaticBackup?.schedule(next.revision);
+}
 function enhance() {
   createIcons({ icons, attrs: { "stroke-width": 1.6 } });
 }
@@ -253,7 +298,7 @@ async function commit(action: Action) {
   const label = app.querySelector(".saved");
   if (label) label.textContent = "Menyimpan…";
   try {
-    state = await dispatch(state.revision, action);
+    setState(await dispatch(state.revision, action));
     if (action.type === "bulk-attendance" || action.type === "bulk-delete-people" || action.type === "replace-people")
       selectedPeople.clear();
     render();
@@ -275,7 +320,7 @@ async function safe(task: () => Promise<void>) {
     const current = await read<State>("state");
     if (current) {
       if (current.id !== state.id) selectedPeople.clear();
-      state = current;
+      setState(current);
       render();
     }
   } finally {
@@ -481,7 +526,7 @@ function historyView(privateDetails = false) {
   )}${pages > 1 ? `<div class="pagination"><span>Halaman ${historyPage + 1}/${pages}</span><div>${btn("Sebelumnya", "history-prev", "", historyPage === 0)}${btn("Berikutnya", "history-next", "", historyPage >= pages - 1)}</div></div>` : ""}`;
 }
 function backupView() {
-  return `<div class="setup-grid"><section class="panel"><h3>Cadangan sesi</h3><p>Menyimpan peserta, hadiah, putaran berjalan, hasil, dan riwayat koreksi. Simpan berkas di tempat yang hanya diakses panitia.</p><div class="actions">${btn(icon("download") + " Unduh cadangan JSON", "backup", "primary")}${btn("Pulihkan cadangan", "restore", "", !quiet())}${btn("Lihat arsip lokal", "archives", "text-button")}</div><div class="notice">Data hanya ada di browser dan alamat aplikasi ini. Profil atau alamat lain tidak membawa data otomatis — gunakan cadangan untuk memindahkannya.</div></section><section class="panel danger-zone"><h3>Mulai ulang</h3><div class="danger-row"><div><strong>Reset undian</strong><p>Stok kembali penuh, hasil dikosongkan, peserta yang dikeluarkan aktif lagi. Data peserta, hadiah, dan pengaturan tetap. Sesi lama diarsipkan.</p></div>${btn("Reset undian", "reset-draw", "danger")}</div><div class="danger-row"><div><strong>Acara baru</strong><p>Mulai dari data kosong. Sesi saat ini diarsipkan di browser sebelum diganti.</p></div>${btn("Buat acara baru", "new-event", "danger", !quiet())}</div></section></div>`;
+  return `<div class="setup-grid"><section class="panel"><h3>Cadangan sesi</h3><p>Menyimpan peserta, hadiah, putaran berjalan, hasil, dan riwayat koreksi. Simpan berkas di tempat yang hanya diakses panitia.</p><div class="actions">${btn(icon("download") + " Unduh cadangan JSON", "backup", "primary")}${btn("Pulihkan cadangan", "restore", "", !quiet())}${btn("Lihat arsip lokal", "archives", "text-button")}</div><div class="backup-status" data-automatic-backup="backup"></div><div class="notice">Data hanya ada di browser dan alamat aplikasi ini. Profil atau alamat lain tidak membawa data otomatis — gunakan cadangan untuk memindahkannya.</div></section><section class="panel danger-zone"><h3>Mulai ulang</h3><div class="danger-row"><div><strong>Reset undian</strong><p>Stok kembali penuh, hasil dikosongkan, peserta yang dikeluarkan aktif lagi. Data peserta, hadiah, dan pengaturan tetap. Sesi lama diarsipkan.</p></div>${btn("Reset undian", "reset-draw", "danger")}</div><div class="danger-row"><div><strong>Acara baru</strong><p>Mulai dari data kosong. Sesi saat ini diarsipkan di browser sebelum diganti.</p></div>${btn("Buat acara baru", "new-event", "danger", !quiet())}</div></section></div>`;
 }
 function openSettingsGate() {
   if (screen !== "settings" || settingsUnlocked || dialog.open) return;
@@ -622,7 +667,8 @@ function render() {
     settings: "Pengaturan panitia",
   };
   const brand = state.branding ?? defaultBranding();
-  app.innerHTML = `<div class="admin-app"><header class="app-header"><a class="brand" href="#setup">${brandMark(brand)}<strong>${esc(brand.name)} <small>${brand.subtitle ? "/ " + esc(brand.subtitle) : ""}</small></strong></a><div class="header-meta"><span class="saved">${icon("check")} Tersimpan di browser</span><span class="badge">${state.status === "setup" ? "Persiapan" : state.status === "live" ? "Acara berlangsung" : "Acara selesai"}</span></div></header><div class="app-layout"><nav class="sidebar" aria-label="Menu panitia"><span class="overline">RUANG PANITIA</span>${navItems.map(([key, symbol, label]) => `<button type="button" data-action="go-${key}" ${screen === key ? 'aria-current="page"' : ""}>${icon(symbol)}${label}</button>`).join("")}<div class="sidebar-footer">${icon(state.status === "setup" ? "unlock" : "lock-keyhole")}<span>${state.status === "setup" ? "Data bisa disiapkan" : "Data acara dikunci"}<small>Hanya untuk panitia</small></span></div></nav><main class="main"><div class="page-title"><div><span class="overline">${esc(state.title)} · ${esc(state.date)}</span><h1>${names[screen]}</h1></div>${soundControls()}${btn(icon("monitor") + " Buka layar proyektor", "projector")}</div>${{ setup: setupView, draw: drawView, people: peopleView, gifts: giftsView, history: historyView, backup: backupView, settings: settingsView }[screen]()}</main></div></div>`;
+  const reminder = automaticBackup && !automaticBackup.supported ? backupReminder(state) : "";
+  app.innerHTML = `<div class="admin-app"><header class="app-header"><a class="brand" href="#setup">${brandMark(brand)}<strong>${esc(brand.name)} <small>${brand.subtitle ? "/ " + esc(brand.subtitle) : ""}</small></strong></a><div class="header-meta"><span class="saved">${icon("check")} Tersimpan di browser</span><div class="backup-status" data-automatic-backup="header"></div><span class="badge">${state.status === "setup" ? "Persiapan" : state.status === "live" ? "Acara berlangsung" : "Acara selesai"}</span></div></header><div class="app-layout"><nav class="sidebar" aria-label="Menu panitia"><span class="overline">RUANG PANITIA</span>${navItems.map(([key, symbol, label]) => `<button type="button" data-action="go-${key}" ${screen === key ? 'aria-current="page"' : ""}>${icon(symbol)}${label}</button>`).join("")}<div class="sidebar-footer">${icon(state.status === "setup" ? "unlock" : "lock-keyhole")}<span>${state.status === "setup" ? "Data bisa disiapkan" : "Data acara dikunci"}<small>Hanya untuk panitia</small></span></div></nav><main class="main"><div class="page-title"><div><span class="overline">${esc(state.title)} · ${esc(state.date)}</span><h1>${names[screen]}</h1></div>${soundControls()}${btn(icon("monitor") + " Buka layar proyektor", "projector")}</div>${reminder ? `<div class="notice compact backup-reminder" role="status"><span>${esc(reminder)}</span>${btn("Unduh cadangan JSON", "backup")}</div>` : ""}${{ setup: setupView, draw: drawView, people: peopleView, gifts: giftsView, history: historyView, backup: backupView, settings: settingsView }[screen]()}</main></div></div>`;
   app
     .querySelector<HTMLFormElement>("#settings-form")
     ?.addEventListener("submit", (event) => {
@@ -653,6 +699,7 @@ function render() {
   const selectAll = app.querySelector<HTMLInputElement>("#people-select-all");
   if (selectAll) selectAll.indeterminate = selectAll.hasAttribute("data-partial");
   bindPrivateSettings();
+  updateAutomaticBackup();
   updateRecapScroll();
   enhance();
   if (screen === "settings" && !settingsUnlocked && !dialog.open)
@@ -836,13 +883,14 @@ function startDialog() {
   const check = preflight(state);
   modal(
     "Mulai acara?",
-    `<p>Daftar peserta, hadiah, dan tanggal acuan akan dikunci.</p><div class="notice">${activePeople(state).length} peserta aktif · ${remainingUnits(state).length} unit hadiah<br>Tanggal acuan: ${esc(state.date)}</div>${modalActions("Mulai & kunci data")}`,
+    `<p>Daftar peserta, hadiah, dan tanggal acuan akan dikunci.</p><div class="notice">${activePeople(state).length} peserta aktif · ${remainingUnits(state).length} unit hadiah<br>Tanggal acuan: ${esc(state.date)}</div><div class="backup-status" data-automatic-backup="start"></div>${modalActions("Mulai & kunci data")}`,
     async () => {
       await commit({ type: "start" });
       navigate("draw");
       void navigator.storage?.persist?.().catch(() => {});
     },
   );
+  updateAutomaticBackup();
 }
 function confirmation(
   title: string,
@@ -1060,7 +1108,7 @@ app.addEventListener("click", (event) => {
         `<p><strong>${esc(parsed.title)}</strong> · ${esc(parsed.date)}</p><div class="notice">${parsed.people.length} peserta · ${activeAwards(parsed).length} pemenang · status ${esc(parsed.status)}</div><p>Sesi saat ini akan diarsipkan sebelum diganti. Hasil dan putaran dari berkas akan dipulihkan.</p>${modalActions("Pulihkan sesi")}`,
         async () => {
           assert(quiet(), "Selesaikan putaran berjalan sebelum pemulihan.");
-          state = await restore(state.revision, parsed);
+          setState(await restore(state.revision, parsed));
           navigate(state.status === "setup" ? "setup" : "draw");
         },
       );
@@ -1193,6 +1241,9 @@ app.addEventListener("click", (event) => {
     }
     if (action === "backup") {
       backup(state);
+      if (automaticBackup && !automaticBackup.supported) markBackupDownloaded(state);
+      const reminder = app.querySelector<HTMLElement>(".backup-reminder");
+      if (reminder) reminder.hidden = true;
       return;
     }
     if (action === "archives") {
@@ -1262,7 +1313,7 @@ async function refresh() {
     const latest = await read<State>("state");
     if (latest && latest.revision > (state?.revision ?? -1)) {
       if (latest.id !== state?.id) selectedPeople.clear();
-      state = latest;
+      setState(latest);
       render();
     }
   }
@@ -1388,8 +1439,12 @@ function mountProjector() {
 }
 window.addEventListener("pagehide", () => projectorAudio?.dispose());
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) void refresh().catch((e) => toast(e.message, true));
+  if (!document.hidden) refreshDocuments();
 });
+function refreshDocuments() {
+  void refresh().catch((e) => toast(e.message, true));
+  void automaticBackup?.syncTarget().catch((e) => toast(e.message, true));
+}
 async function boot() {
   try {
     if (projector) {
@@ -1398,11 +1453,12 @@ async function boot() {
       await refresh();
       requestAnimationFrame(projectorFrame);
     } else {
-      state = await initialize();
+      setState(await initialize());
       if (state.status !== "setup" && !location.hash) screen = "draw";
       render();
+      void automaticBackup?.load();
     }
-    subscribe(() => void refresh().catch((e) => toast(e.message, true)));
+    subscribe(refreshDocuments);
     let settling = false;
     setInterval(() => {
       void refresh().catch(() => {});

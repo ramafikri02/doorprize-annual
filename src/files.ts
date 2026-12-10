@@ -173,12 +173,11 @@ export async function exportResults(state: State) {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   );
 }
+export const backupFilename = (state: State) =>
+  `cadangan-spin-${state.date}-${state.id.slice(0, 8)}.json`;
+export const backupJson = (state: State) => JSON.stringify(state, null, 2);
 export function backup(state: State) {
-  download(
-    JSON.stringify(state, null, 2),
-    `cadangan-spin-${state.date}-${state.id.slice(0, 8)}.json`,
-    "application/json",
-  );
+  download(backupJson(state), backupFilename(state), "application/json");
 }
 export async function logoData(file: File): Promise<string> {
   assert(

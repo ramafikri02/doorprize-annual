@@ -180,6 +180,33 @@ svg.lucide {
   display: flex;
   gap: 20px;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.backup-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+}
+.backup-status:empty {
+  display: none;
+}
+.backup-status[data-automatic-backup="backup"] {
+  margin-top: 12px;
+}
+.header-meta .backup-status button {
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.backup-reminder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .saved {
   display: flex;
