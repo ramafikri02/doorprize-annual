@@ -50,6 +50,7 @@ import {
   initialize,
   publicState,
   read,
+  readPublicState,
   restore,
   subscribe,
   type PublicState,
@@ -65,6 +66,7 @@ import {
 import { brandMark, esc, icon, stageHTML } from "./stage";
 import { stageKey, stageScene } from "./effects";
 import { ProjectorAudio } from "./audio";
+import { bindProjectorControls, callTimer } from "./projector-controls";
 import "./styles.css";
 import "./effects.css";
 import "@fontsource/dm-sans/latin-400.css";
@@ -311,14 +313,11 @@ function drawView() {
         : pending
           ? "confirm"
           : "next";
+  const activeCount = activePeople(state).length;
+  const noSpin =
+    !activeCount && (action === "spin-gift" || action === "spin-name");
   const latest = activeAwards(state).at(-1);
-  return `<div class="statline"><span><strong>${activePeople(state).length}</strong> peserta aktif</span><span><strong>${remainingUnits(state).length}</strong> unit tersisa</span><span><strong>${activeAwards(state).length}</strong> pemenang</span></div><div class="draw-grid"><div class="stage-preview"><div class="preview-label"><span>PRATINJAU LAYAR ACARA</span><span>Tampilan publik</span></div>${stageHTML(publicState(state), true)}</div><section class="panel draw-control"><div class="steps"><span class="${["idle", "gift-spinning"].includes(r.phase) ? "on" : ""}">1 Hadiah</span><span class="${["gift-ready", "name-spinning"].includes(r.phase) ? "on" : ""}">2 Nama</span><span class="${pending || confirmed ? "on" : ""}">3 Konfirmasi</span></div><div><span class="overline">${ended ? "ACARA SELESAI" : confirmed ? "KEMENANGAN DICATAT" : pending ? "MENUNGGU KONFIRMASI" : "PUTARAN " + (state.awards.length + 1)}</span><h3 class="control-value">${ended ? "Terima kasih!" : pending || confirmed ? esc(candidate?.name) : r.phase === "gift-spinning" ? "Hadiah sedang diundi" : unit ? esc(unit.name) : "Belum ada hadiah"}</h3>${pending || confirmed ? `<p>${esc(candidate?.id)} · ${esc(unit?.name)}</p>` : ""}</div>${ended ? `<div class="notice">${!remainingUnits(state).length ? "Seluruh hadiah telah dibagikan." : "Peserta aktif sudah habis. Hadiah tersisa tetap tercatat."}</div>${btn("Lihat hasil", "go-history")}` : confirmed ? '<div class="notice success">Peserta keluar dari undian. Satu unit hadiah sudah dibagikan.</div>' : "<p>Siapkan putaran, lalu konfirmasikan pemenang setelah hadir di panggung.</p>"}<div class="draw-actions">${pending ? `<div class="timer-panel"><span>Panggilan MC · maksimal 3 kali</span><strong id="call-timer">${callTimer()}</strong></div>${btn(r.callEndsAt ? "Ulangi timer 60 detik" : "Mulai timer 60 detik", "call")}` : ""}${btn(spinning ? icon("loader-circle") + label : label, action, "primary block", ended || spinning)}${confirmed && !ended ? btn(icon("party-popper") + " Rayakan lagi", "celebrate", "celebrate-button") : ""}${pending ? `${btn("Tidak hadir, undi ulang", "absent", "danger")}<small>Peserta dikeluarkan; hadiah tetap sama.</small>` : ""}</div></section></div><div class="recent"><span>HASIL TERAKHIR</span><strong>${latest ? esc(latest.personName + " · " + latest.giftName) : "Belum ada kemenangan dikonfirmasi"}</strong></div>`;
-}
-function callTimer() {
-  const end = state.round.callEndsAt;
-  if (!end) return "Belum dimulai";
-  const seconds = Math.max(0, Math.ceil((end - Date.now()) / 1000));
-  return seconds ? `${seconds} detik` : "Waktu habis · keputusan panitia";
+  return `<div class="statline"><span><strong>${activeCount}</strong> peserta aktif</span><span><strong>${remainingUnits(state).length}</strong> unit tersisa</span><span><strong>${activeAwards(state).length}</strong> pemenang</span></div><div class="draw-grid"><div class="stage-preview"><div class="preview-label"><span>PRATINJAU LAYAR ACARA</span><span>Tampilan publik</span></div>${stageHTML(publicState(state), true)}</div><section class="panel draw-control"><div class="steps"><span class="${["idle", "gift-spinning"].includes(r.phase) ? "on" : ""}">1 Hadiah</span><span class="${["gift-ready", "name-spinning"].includes(r.phase) ? "on" : ""}">2 Nama</span><span class="${pending || confirmed ? "on" : ""}">3 Konfirmasi</span></div><div><span class="overline">${ended ? "ACARA SELESAI" : confirmed ? "KEMENANGAN DICATAT" : pending ? "MENUNGGU KONFIRMASI" : "PUTARAN " + (state.awards.length + 1)}</span><h3 class="control-value">${ended ? "Terima kasih!" : pending || confirmed ? esc(candidate?.name) : r.phase === "gift-spinning" ? "Hadiah sedang diundi" : unit ? esc(unit.name) : "Belum ada hadiah"}</h3>${pending || confirmed ? `<p>${esc(candidate?.id)} · ${esc(unit?.name)}</p>` : ""}</div>${ended ? `<div class="notice">${!remainingUnits(state).length ? "Seluruh hadiah telah dibagikan." : "Peserta aktif sudah habis. Hadiah tersisa tetap tercatat."}</div>${btn("Lihat hasil", "go-history")}` : confirmed ? '<div class="notice success">Peserta keluar dari undian. Satu unit hadiah sudah dibagikan.</div>' : "<p>Siapkan putaran, lalu konfirmasikan pemenang setelah hadir di panggung.</p>"}<div class="draw-actions">${pending ? `<div class="timer-panel"><span>Panggilan MC · maksimal 3 kali</span><strong id="call-timer">${callTimer(r.callEndsAt)}</strong></div>${btn(r.callEndsAt ? "Ulangi timer 60 detik" : "Mulai timer 60 detik", "call")}` : ""}${btn(spinning ? icon("loader-circle") + label : label, action, "primary block", ended || spinning || noSpin)}${confirmed && !ended ? btn(icon("party-popper") + " Rayakan lagi", "celebrate", "celebrate-button") : ""}${pending ? `${btn("Tidak hadir, undi ulang", "absent", "danger")}<small>Peserta dikeluarkan; hadiah tetap sama.</small>` : ""}</div></section></div><div class="recent"><span>HASIL TERAKHIR</span><strong>${latest ? esc(latest.personName + " · " + latest.giftName) : "Belum ada kemenangan dikonfirmasi"}</strong></div>`;
 }
 function peopleView() {
   const live = state.status !== "setup",
@@ -974,6 +973,23 @@ app.addEventListener("click", (event) => {
     }
   });
 });
+document.addEventListener("keydown", (event) => {
+  if (
+    projector ||
+    screen !== "draw" ||
+    dialog.open ||
+    event.defaultPrevented ||
+    event.code !== "Space" ||
+    !(event.target instanceof Element) ||
+    event.target.closest("button, a[href], input, textarea, select, [contenteditable]")
+  )
+    return;
+
+  const primary = app.querySelector<HTMLButtonElement>(".draw-actions .primary");
+  if (!primary) return;
+  event.preventDefault();
+  if (!event.repeat) primary.click();
+});
 window.addEventListener("hashchange", () => {
   const next = location.hash.slice(1) as Screen;
   if (screens.includes(next)) {
@@ -988,11 +1004,12 @@ window.addEventListener("beforeunload", (event) => {
 });
 async function refresh() {
   if (projector) {
-    const next = await read<PublicState>("public");
+    const next = await readPublicState();
     // Older asynchronous reads must not overwrite a more recent projection.
-    if (next && publicData && next.revision < publicData.revision) return;
+    if (next && publicData && next.revision <= publicData.revision) return;
     publicData = next;
     updateProjection();
+    updateAudioControls();
   } else {
     const latest = await read<State>("state");
     if (latest && latest.revision > (state?.revision ?? -1)) {
@@ -1004,6 +1021,7 @@ async function refresh() {
 // Render and sound share one clock, independently of the storage polling interval.
 let lastProjectionData: PublicState | undefined;
 let lastProjectionScene = "";
+let updateProjectorControls: ReturnType<typeof bindProjectorControls>;
 function updateProjection(now = Date.now()) {
   const scene = publicData ? stageScene(publicData, now) : "waiting";
   if (publicData !== lastProjectionData || scene !== lastProjectionScene) {
@@ -1012,10 +1030,15 @@ function updateProjection(now = Date.now()) {
     const key = stageKey(publicData, now);
     if (key !== lastPublicKey) {
       lastPublicKey = key;
-      renderProjector(now);
+      app.querySelector("#projector-stage")!.innerHTML = stageHTML(
+        publicData,
+        false,
+        now,
+      );
+      enhance();
     }
   }
-  updateProjectorControls();
+  updateProjectorControls(publicData, now);
   projectorAudio?.update(publicData, now);
 }
 function projectorFrame() {
@@ -1039,19 +1062,7 @@ function updateAudioControls() {
     .querySelector(".projector-tools")
     ?.classList.toggle("needs-audio", !!publicData?.soundEnabled && !ready);
 }
-// Click/Space on the stage runs the safe "next step"; confirming needs an explicit button.
-function stageStep(p = publicData) {
-  if (p?.status !== "live") return;
-  return (
-    {
-      idle: { type: "spin-gift", label: "Spin hadiah" },
-      "gift-ready": { type: "spin-name", label: "Spin nama" },
-      confirmed: { type: "next", label: "Putaran berikutnya" },
-    } as const
-  )[p.phase as "idle"];
-}
-let projectorBusy = false,
-  lastControlsKey = "";
+let projectorBusy = false;
 async function projectorCommit(action: Action) {
   if (!publicData || projectorBusy) return;
   projectorBusy = true;
@@ -1060,25 +1071,14 @@ async function projectorCommit(action: Action) {
   } catch (e) {
     toast((e as Error).message, true);
   } finally {
-    projectorBusy = false;
-    await refresh();
+    try {
+      await refresh();
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      projectorBusy = false;
+    }
   }
-}
-function updateProjectorControls() {
-  const box = app.querySelector<HTMLElement>("#projector-controls");
-  const key = `${publicData?.status}|${publicData?.phase}`;
-  if (!box || key === lastControlsKey) return;
-  lastControlsKey = key;
-  const step = stageStep(),
-    candidate =
-      publicData?.status === "live" && publicData.phase === "candidate";
-  app.querySelector(".stage")?.classList.toggle("is-actionable", !!step);
-  box.innerHTML = step
-    ? `<button data-projector="step" class="projector-primary">${icon("play")} ${step.label}</button><span>atau klik layar / Spasi</span>`
-    : candidate
-      ? `<button data-projector="confirm" class="projector-primary">${icon("check")} Konfirmasi pemenang</button><button data-projector="absent">Tidak hadir, undi ulang</button>`
-      : "";
-  enhance();
 }
 function projectorAbsent() {
   if (!publicData || publicData.phase !== "candidate") return;
@@ -1096,35 +1096,15 @@ function projectorAbsent() {
     false,
   );
 }
-if (projector) {
-  app.addEventListener("click", (event) => {
-    const target = event.target as Element;
-    const control = target.closest<HTMLButtonElement>("[data-projector]");
-    if (control) {
-      const kind = control.dataset.projector;
-      if (kind === "absent") projectorAbsent();
-      else if (kind === "confirm") void projectorCommit({ type: "confirm" });
-      else if (stageStep()) void projectorCommit({ type: stageStep()!.type });
-      return;
-    }
-    if (target.closest(".projector-tools")) return;
-    const step = target.closest(".stage") && stageStep();
-    if (step) void projectorCommit({ type: step.type });
-  });
-  document.addEventListener("keydown", (event) => {
-    if (dialog.open || event.repeat || !["Space", "Enter"].includes(event.code))
-      return;
-    if ((event.target as Element).closest("button, input, textarea, select"))
-      return;
-    const step = stageStep();
-    if (!step) return;
-    event.preventDefault();
-    void projectorCommit({ type: step.type });
-  });
-}
-function renderProjector(now = Date.now()) {
-  lastControlsKey = "";
-  app.innerHTML = `${stageHTML(publicData, false, now)}<div class="projector-tools"><div id="projector-controls"></div><button id="enable-projector-audio">${icon("volume-2")} Siapkan audio</button><span id="projector-audio-status"></span><button id="fullscreen">${icon("maximize")} Layar penuh</button></div>`;
+function mountProjector() {
+  app.innerHTML = `<div id="projector-stage"></div><output id="projector-call-timer" role="timer" hidden></output><div class="projector-tools"><div id="projector-controls"></div><span id="projector-shortcut" hidden>atau klik layar / Spasi</span><button id="enable-projector-audio">${icon("volume-2")} Siapkan audio</button><span id="projector-audio-status"></span><button id="fullscreen">${icon("maximize")} Layar penuh</button></div>`;
+  updateProjectorControls = bindProjectorControls(
+    app,
+    dialog,
+    (action) => void projectorCommit(action),
+    projectorAbsent,
+    enhance,
+  );
   app.querySelector("#fullscreen")?.addEventListener("click", async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -1164,8 +1144,8 @@ async function boot() {
   try {
     if (projector) {
       document.body.classList.add("projector");
+      mountProjector();
       await refresh();
-      renderProjector();
       requestAnimationFrame(projectorFrame);
     } else {
       state = await initialize();
@@ -1177,7 +1157,7 @@ async function boot() {
     setInterval(() => {
       void refresh().catch(() => {});
       const timer = document.querySelector("#call-timer");
-      if (timer) timer.textContent = callTimer();
+      if (timer) timer.textContent = callTimer(state.round.callEndsAt);
       // Either window may settle a finished spin, so duplicate mode works with the panel hidden or closed.
       const spin = projector
         ? publicData && {

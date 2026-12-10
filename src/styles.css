@@ -1526,8 +1526,21 @@ html:fullscreen body.projector .projector-tools:focus-within {
   }
 }
 /* Projector doubles as the control surface in Duplicate mode. */
-.projector .stage.is-actionable {
+.projector #app.is-actionable .stage {
   cursor: pointer;
+}
+#projector-call-timer {
+  position: fixed;
+  bottom: 56px;
+  left: clamp(16px, 3vw, 40px);
+  z-index: 2;
+  border-radius: 6px;
+  background: #17283c;
+  color: #d5dfef;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
 #projector-controls {
   display: contents;

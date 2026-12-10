@@ -17,6 +17,8 @@ export type PublicState = {
   status: State["status"];
   phase: State["round"]["phase"];
   roundId: string;
+  activePeopleCount: number;
+  callEndsAt?: number;
   entries: { id: string; label: string }[];
   targetId?: string;
   endsAt?: number;
@@ -31,9 +33,10 @@ export type PublicState = {
 export function publicState(s: State): PublicState {
   const r = s.round,
     giftWheel = r.phase === "idle" || r.phase === "gift-spinning";
+  const people = activePeople(s);
   const entries = giftWheel
     ? remainingUnits(s).map((u) => ({ id: u.unitId, label: u.name }))
-    : activePeople(s).map((p) => ({ id: p.id, label: p.name }));
+    : people.map((p) => ({ id: p.id, label: p.name }));
   return {
     eventId: s.id,
     revision: s.revision,
@@ -42,6 +45,8 @@ export function publicState(s: State): PublicState {
     status: s.status,
     phase: r.phase,
     roundId: r.id,
+    activePeopleCount: people.length,
+    callEndsAt: r.callEndsAt,
     entries,
     targetId: giftWheel ? r.unit?.unitId : r.personId,
     endsAt: r.spinEndsAt,
@@ -86,6 +91,22 @@ export async function read<T>(key: string): Promise<T | undefined> {
     req.onsuccess = () => resolve(req.result as T | undefined);
     req.onerror = () => reject(req.error);
   });
+}
+let legacyProjection: PublicState | undefined;
+export async function readPublicState(): Promise<PublicState | undefined> {
+  const projected = await read<PublicState>("public");
+  if (!projected || projected.activePeopleCount !== undefined) {
+    legacyProjection = undefined;
+    return projected;
+  }
+  if (legacyProjection?.revision === projected.revision) return legacyProjection;
+
+  // Older sessions have a saved projection without operator control data.
+  const state = await read<State>("state");
+  legacyProjection = state
+    ? publicState(state)
+    : { ...projected, activePeopleCount: 0 };
+  return legacyProjection;
 }
 function notify() {
   channel?.postMessage({ type: "changed" });

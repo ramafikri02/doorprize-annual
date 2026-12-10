@@ -197,3 +197,82 @@ test("two operator windows serialize draw selection without consuming multiple r
     page.getByRole("cell", { name: "Hadiah terpilih", exact: true }),
   ).toHaveCount(1);
 });
+
+test("projector runs a round and protects the gift reveal and celebration", async ({
+  page,
+  context,
+}) => {
+  await sample(page);
+  const stage = await context.newPage();
+  await stage.goto("/projector");
+  await expect(stage.getByText("Hadiah berikutnya")).toBeVisible();
+  await page.close();
+
+  const clickStage = () =>
+    stage.getByRole("region", { name: "Layar acara" }).click({
+      position: { x: 40, y: 110 },
+    });
+  const shortcutHint = stage.getByText("atau klik layar / Spasi");
+
+  await clickStage();
+  await expect(stage.getByRole("button", { name: "Spin nama" })).toBeVisible();
+  await expect(shortcutHint).toBeHidden();
+  await clickStage();
+  await stage.keyboard.press("Space");
+  await stage.keyboard.press("Enter");
+  await expect(shortcutHint).toBeVisible();
+  await expect(stage.getByText("HADIAH PUTARAN INI")).toBeVisible();
+
+  await stage.keyboard.press("Space");
+  const confirm = stage.getByRole("button", { name: "Konfirmasi pemenang" });
+  await expect(confirm).toBeVisible();
+  await stage.keyboard.press("Enter");
+  await expect(confirm).toBeVisible();
+  await stage.getByRole("button", { name: "Mulai timer 60 detik" }).click();
+  await expect(stage.getByRole("timer")).toHaveText(/MC · \d+ detik/);
+  await stage.reload();
+  await expect(stage.getByRole("timer")).toHaveText(/MC · \d+ detik/);
+  await confirm.click();
+
+  const celebrate = stage.getByRole("button", { name: "Rayakan lagi" });
+  await expect(celebrate).toBeVisible();
+  await expect(stage.getByRole("timer")).toBeHidden();
+  await expect(shortcutHint).toBeHidden();
+  await clickStage();
+  await stage.keyboard.press("Space");
+  await stage.keyboard.press("Enter");
+  await expect(shortcutHint).toBeVisible();
+  await expect(stage.getByText("SELAMAT UNTUK")).toBeVisible();
+
+  await celebrate.click();
+  await expect(shortcutHint).toBeHidden();
+  await stage.getByRole("button", { name: "Putaran berikutnya" }).click();
+  await expect(stage.getByText("Hadiah berikutnya")).toBeVisible();
+  await expect(stage.getByRole("alert")).toBeHidden();
+});
+
+test("Space runs the admin draw action and leaves an open dialog alone", async ({
+  page,
+}) => {
+  await sample(page);
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "Spin nama" })).toBeVisible();
+  await page.keyboard.press("Space");
+  const confirm = page.getByRole("button", { name: "Konfirmasi pemenang" });
+  await expect(confirm).toBeVisible();
+  await page.getByRole("button", { name: "Tidak hadir, undi ulang" }).focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("dialog", { name: "Peserta tidak hadir?" })).toBeVisible();
+  const reason = page.getByRole("textbox", { name: "Alasan" });
+  await reason.fill("Sedang");
+  await reason.press("End");
+  await page.keyboard.press("Space");
+  await expect(reason).toHaveValue("Sedang ");
+  await page.getByRole("dialog").getByRole("heading").click();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("heading", { name: "Jalankan undian" }).click();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "Putaran berikutnya" })).toBeVisible();
+});
