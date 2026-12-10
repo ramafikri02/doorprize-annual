@@ -646,6 +646,23 @@ function updateRecapScroll() {
   stopRecapScroll?.();
   stopRecapScroll = scrollRecap(app);
 }
+function watchPreviewNameSpin() {
+  const preview = app.querySelector('.stage-preview [data-scene="name-wheel"]');
+  if (!preview) return;
+  const projected = publicState(state);
+
+  const frame = () => {
+    if (!preview.isConnected) return;
+    const now = Date.now();
+    if (stageScene(projected, now) === "name-wheel") {
+      requestAnimationFrame(frame);
+      return;
+    }
+    preview.outerHTML = stageHTML(projected, true, now);
+    enhance();
+  };
+  requestAnimationFrame(frame);
+}
 function render() {
   if (projector) return;
   const navItems: [Screen, string, string][] = [
@@ -701,6 +718,7 @@ function render() {
   bindPrivateSettings();
   updateAutomaticBackup();
   updateRecapScroll();
+  watchPreviewNameSpin();
   enhance();
   if (screen === "settings" && !settingsUnlocked && !dialog.open)
     openSettingsGate();

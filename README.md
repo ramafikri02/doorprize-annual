@@ -29,7 +29,7 @@ Buka alamat Local yang dicetak Vite. Klik **Buka layar proyektor** untuk membuka
 - Kategori umum, minimal 3 tahun, dan minimal 5 tahun dihitung tepat pada tanggal acara. Tepat di hari ulang tahun kerja sudah memenuhi syarat. Untuk tanggal bergabung 29 Februari, pada tahun nonkabisat ulang tahun kerja dihitung 1 Maret.
 - Peserta yang hadir, belum dinonaktifkan, dan belum memiliki kemenangan sah dapat mengikuti undian. Senior juga ikut kategori yang lebih rendah.
 - Nama yang terpilih dipilih secara acak seragam di antara peserta yang memenuhi syarat. Jika kelompok kosong, unit hadiah langsung berlaku umum.
-- Semua nama peserta aktif tetap masuk tampilan wheel; tampilan tersebut tidak menyatakan peluang semua nama sama. Pada daftar besar, semua nama tersedia pada daftar di bawah wheel.
+- Spin nama memakai wheel untuk hingga 30 peserta aktif. Jika peserta aktif lebih dari 30, proyektor dan pratinjau menampilkan nama bergulir hingga berhenti di nama terpilih.
 - Satu hadiah per peserta. Tidak hadir tidak menghabiskan stok; nama dikeluarkan dan hadiah yang sama diundi ulang, dengan evaluasi ulang kelayakan.
 - Konfirmasi menghabiskan satu unit. Hasil tersimpan sebelum animasi dimulai dan tidak dipilih ulang saat refresh. Undian berhenti ketika stok atau peserta aktif habis.
 - Setelah dimulai, penambahan/penghapusan peserta dan perubahan jumlah unit dikunci. Koreksi peserta, kategori/nama hadiah, atau tanggal acara memerlukan alasan dan hanya boleh di antara putaran. Kemenangan terdahulu tidak dihitung ulang.

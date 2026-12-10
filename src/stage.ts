@@ -18,7 +18,27 @@ export const esc = (s: unknown) =>
   );
 export const icon = (name: string) =>
   `<i data-lucide="${name}" aria-hidden="true"></i>`;
-function wheel(p: PublicState, now: number) {
+const NAME_WHEEL_LIMIT = 30;
+
+function spinTiming(p: PublicState, now: number) {
+  const elapsed = Math.max(0, p.duration - ((p.endsAt ?? now) - now) / 1000);
+  return `--spin-easing:${SPIN_EASING};--spin-duration:${p.duration}s;--spin-elapsed:-${elapsed}s`;
+}
+
+function nameReel(p: PublicState, now: number) {
+  const steps = 48;
+  const count = p.entries.length;
+  const target = p.entries.findIndex(({ id }) => id === p.targetId);
+  const first = (target + count - (steps % count)) % count;
+  const names = Array.from({ length: steps }, (_, row) => {
+    const index = (first + row) % count;
+    return `<span style="--row:${row}">${esc(p.entries[index].label)}</span>`;
+  }).join("");
+  const selected = esc(p.winner ?? p.entries[target]?.label);
+  return `<div class="name-reel" style="${spinTiming(p, now)};--reel-travel:-${steps * 100}%"><div class="name-reel-track" aria-hidden="true">${names}<span style="--row:${steps}">${selected}</span></div></div>`;
+}
+
+function wheel(p: PublicState, now: number, isNameWheel: boolean) {
   const n = p.entries.length,
     step = 360 / Math.max(1, n);
   const palette = ["#30455d", "#506179", "#243951", "#665b4c"];
@@ -37,17 +57,19 @@ function wheel(p: PublicState, now: number) {
       n === 1
         ? '<circle cx="200" cy="200" r="184" fill="#30455d"/>'
         : `<path d="M200 200 L${x[0]} ${x[1]} A184 184 0 ${step > 180 ? 1 : 0} 1 ${y[0]} ${y[1]} Z" fill="${palette[i === n - 1 && i % palette.length === 0 ? 1 : i % palette.length]}" stroke="#142438" stroke-width="1"/>`;
-    if (n <= 24) {
+    if (n <= (isNameWheel ? NAME_WHEEL_LIMIT : 24)) {
       const label =
         entry.label.length > 23 ? entry.label.slice(0, 22) + "…" : entry.label;
+      const fullName = isNameWheel && label !== entry.label
+        ? `<title>${esc(entry.label)}</title>`
+        : "";
       const flip = middle > 90 && middle < 270;
-      paths += `<text transform="translate(200 200) rotate(${middle})${flip ? " rotate(180)" : ""}" x="${flip ? -173 : 173}" y="5" text-anchor="${flip ? "start" : "end"}">${esc(label)}</text>`;
+      paths += `<text transform="translate(200 200) rotate(${middle})${flip ? " rotate(180)" : ""}" x="${flip ? -173 : 173}" y="5" text-anchor="${flip ? "start" : "end"}">${fullName}${esc(label)}</text>`;
     }
   });
   const spinning = p.phase.endsWith("spinning") && !!p.endsAt && p.endsAt > now;
   const rotation = wheelRotation(p.entries, p.targetId);
-  const elapsed = Math.max(0, p.duration - ((p.endsAt ?? 0) - now) / 1000);
-  return `<div class="wheel-wrap${spinning ? " is-spinning" : ""}" ${spinning ? "data-spinning" : ""}><svg viewBox="0 0 400 400" role="img" aria-label="${p.phase === "idle" || p.phase === "gift-spinning" ? "Wheel hadiah, setiap unit satu bagian" : "Wheel nama peserta"}"><g class="wheel-rotor" style="--spin-easing:${SPIN_EASING};--rotation:${rotation}deg;--spin-duration:${p.duration}s;--spin-elapsed:-${elapsed}s;transform:rotate(${spinning ? 0 : rotation}deg)">${paths}</g><circle cx="200" cy="200" r="40" fill="#efd396"/><text class="wheel-center" x="200" y="205" text-anchor="middle">SPIN</text></svg></div>${n > 24 ? `<div class="wheel-names" aria-label="Nama dalam wheel">${p.entries.map((e) => `<span>${esc(e.label)}</span>`).join("")}</div>` : ""}`;
+  return `<div class="wheel-wrap${spinning ? " is-spinning" : ""}" ${spinning ? "data-spinning" : ""}><svg viewBox="0 0 400 400" role="img" aria-label="${isNameWheel ? "Wheel nama peserta" : "Wheel hadiah, setiap unit satu bagian"}"><g class="wheel-rotor" style="${spinTiming(p, now)};--rotation:${rotation}deg;transform:rotate(${spinning ? 0 : rotation}deg)">${paths}</g><circle cx="200" cy="200" r="40" fill="#efd396"/><text class="wheel-center" x="200" y="205" text-anchor="middle">SPIN</text></svg></div>${!isNameWheel && n > 24 ? `<div class="wheel-names" aria-label="Nama dalam wheel">${p.entries.map((e) => `<span>${esc(e.label)}</span>`).join("")}</div>` : ""}`;
 }
 export function brandMark(branding?: Branding, stage = false) {
   const b = branding ?? defaultBranding();
@@ -108,7 +130,15 @@ export function stageHTML(
   } else if (scene === "gift-reveal") content = giftReveal(p, now);
   else if (candidate || winner)
     content = `<div class="winner-reveal ${candidate && nameAge < SPOTLIGHT_MS ? "is-spotlighting" : ""}" style="--effect-age:-${Math.min(nameAge, SPOTLIGHT_MS)}ms"><div class="winner-mark">${icon(winner ? "party-popper" : "sparkles")}</div><span class="stage-kicker">${winner ? "SELAMAT UNTUK" : "NAMA TERPILIH"}</span><h1 class="winner-name">${esc(p.winner)}</h1><div class="winner-gift">${esc(p.gift?.name)}</div>${candidate ? '<p class="candidate-invitation">Silakan menuju panggung</p>' : ""}</div>`;
-  else
-    content = `${scene === "name-wheel" ? `<div class="stage-prize-chip">${icon("gift")}<span>${esc(p.gift?.name)}</span></div>` : ""}<span class="stage-kicker">${scene === "gift-wheel" ? "DOORPRIZE" : "SAATNYA MENCARI PEMENANG"}</span><h1>${scene === "gift-wheel" ? "Hadiah berikutnya" : "Siapa yang beruntung?"}</h1>${wheel(p, now)}`;
+  else {
+    const isNameSpin = scene === "name-wheel";
+    const spin = isNameSpin && p.entries.length > NAME_WHEEL_LIMIT
+      ? nameReel(p, now)
+      : wheel(p, now, isNameSpin);
+    const selected = isNameSpin && p.winner
+      ? `<div class="name-spin-selected"><span>${esc(p.winner)}</span></div>`
+      : "";
+    content = `${isNameSpin ? `<div class="stage-prize-chip">${icon("gift")}<span>${esc(p.gift?.name)}</span></div>` : ""}<span class="stage-kicker">${isNameSpin ? "SAATNYA MENCARI PEMENANG" : "DOORPRIZE"}</span><h1>${isNameSpin ? "Siapa yang beruntung?" : "Hadiah berikutnya"}</h1>${spin}${selected}`;
+  }
   return `<section class="stage ${compact ? "stage-compact" : ""} scene-${scene}${recap ? " stage-with-recap" : ""}" aria-label="Layar acara" data-scene="${scene}">${spotlight}${winner ? confetti(p.celebration?.at, now) : ""}<div class="stage-header"><strong>${esc(p.title)} · ${esc(p.year)}</strong><span>A moment to celebrate</span></div><div class="stage-center">${content}</div><div class="stage-footer"><span>${winner ? "Selamat menikmati hadiahnya" : candidate ? "Kami tunggu di panggung" : "Rayakan kebersamaan kita"}</span><span>DOORPRIZE</span></div></section>`;
 }

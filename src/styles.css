@@ -878,6 +878,48 @@ td strong {
     transform: rotate(var(--rotation));
   }
 }
+.name-reel,
+.name-spin-selected {
+  width: min(700px, 100%);
+  min-width: 0;
+  overflow: hidden;
+  container-type: inline-size;
+  border-block: 1px solid var(--gold);
+  border-radius: 8px;
+  background: #17283e;
+}
+.name-reel-track {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  animation: name-reel-spin var(--spin-duration) var(--spin-easing, linear)
+    var(--spin-elapsed) both;
+}
+.name-reel-track span,
+.name-spin-selected span {
+  display: grid;
+  place-content: center;
+  min-height: 5em;
+  padding: 0.6em 0.8em;
+  font-size: clamp(16px, 6cqi, 48px);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.name-reel-track span {
+  /* A shared grid cell gives every row the height of the tallest name. */
+  grid-area: 1 / 1;
+  transform: translateY(calc(var(--row) * 100%));
+}
+.name-spin-selected {
+  display: none;
+}
+@keyframes name-reel-spin {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(var(--reel-travel));
+  }
+}
 .wheel-names {
   display: flex;
   gap: 7px;
@@ -1431,6 +1473,13 @@ html:fullscreen .projector-tools:focus-within {
   .is-spinning .wheel-rotor {
     animation: none;
     transform: rotate(var(--rotation)) !important;
+  }
+  .name-reel,
+  .scene-name-wheel .wheel-wrap {
+    display: none;
+  }
+  .name-spin-selected {
+    display: block;
   }
 }
 html:fullscreen body.projector .projector-tools {
