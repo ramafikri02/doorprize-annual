@@ -23,6 +23,7 @@ export type PublicState = {
   callEndsAt?: number;
   recapOpen?: boolean;
   winners: { personName: string; giftName: string }[];
+  giftWheelByType?: true;
   entries: { id: string; label: string }[];
   targetId?: string;
   endsAt?: number;
@@ -46,7 +47,8 @@ export function publicState(s: State): PublicState {
     giftWheel = r.phase === "idle" || r.phase === "gift-spinning";
   const people = activePeople(s);
   const entries = giftWheel
-    ? remainingUnits(s).map((u) => ({ id: u.unitId, label: u.name }))
+    ? [...new Map(remainingUnits(s).map(({ id, name }) => [id, name]))]
+        .map(([id, label]) => ({ id, label }))
     : people.map((p) => ({ id: p.id, label: p.name }));
   return {
     eventId: s.id,
@@ -63,7 +65,8 @@ export function publicState(s: State): PublicState {
       personName,
       giftName,
     })),
-    ...publicWheel(entries, giftWheel ? r.unit?.unitId : r.personId),
+    giftWheelByType: true,
+    ...publicWheel(entries, giftWheel ? r.unit?.id : r.personId),
     endsAt: r.spinEndsAt,
     duration: s.duration,
     gift: r.unit ? { name: r.unit.name } : undefined,
@@ -121,27 +124,44 @@ export async function write<T>(key: string, value: T): Promise<void> {
 }
 let legacyProjection: PublicState | undefined;
 export async function readPublicState(): Promise<PublicState | undefined> {
-  const projected = await read<PublicState>("public");
-  if (
-    !projected ||
-    (projected.activePeopleCount !== undefined && Array.isArray(projected.winners))
-  ) {
-    legacyProjection = undefined;
-    return projected;
-  }
-  if (legacyProjection?.revision === projected.revision) return legacyProjection;
+  const database = await db();
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction("documents", "readonly");
+    const store = tx.objectStore("documents");
+    const request = store.get("public");
+    tx.onabort = () => reject(tx.error);
+    request.onsuccess = () => {
+      const projected = request.result as PublicState | undefined;
+      const legacyControls = projected &&
+        (projected.activePeopleCount === undefined || !Array.isArray(projected.winners));
+      const legacyGiftWheel = projected && !projected.giftWheelByType &&
+        (projected.phase === "idle" || projected.phase === "gift-spinning");
+      if (!projected || (!legacyControls && !legacyGiftWheel)) {
+        legacyProjection = undefined;
+        resolve(projected);
+        return;
+      }
+      if (legacyProjection?.eventId === projected.eventId && legacyProjection.revision === projected.revision) {
+        resolve(legacyProjection);
+        return;
+      }
 
-  // Rebuild saved projections created before operator controls or the recap.
-  const state = await read<State>("state");
-  legacyProjection = state
-    ? publicState(state)
-    : {
-        ...projected,
-        ...publicWheel(projected.entries, projected.targetId),
-        activePeopleCount: projected.activePeopleCount ?? 0,
-        winners: [],
+      // Older public snapshots lack gift IDs. Read the matching state in this transaction.
+      const saved = store.get("state");
+      saved.onsuccess = () => {
+        const state = saved.result as State | undefined;
+        legacyProjection = state
+          ? publicState(state)
+          : {
+              ...projected,
+              ...publicWheel(projected.entries, projected.targetId),
+              activePeopleCount: projected.activePeopleCount ?? 0,
+              winners: projected.winners ?? [],
+            };
+        resolve(legacyProjection);
       };
-  return legacyProjection;
+    };
+  });
 }
 function notify() {
   channel?.postMessage({ type: "changed" });

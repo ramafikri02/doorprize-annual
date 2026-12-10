@@ -19,6 +19,7 @@ export const esc = (s: unknown) =>
 export const icon = (name: string) =>
   `<i data-lucide="${name}" aria-hidden="true"></i>`;
 const NAME_WHEEL_LIMIT = 30;
+const WHEEL_LABEL_LENGTH = 23;
 
 function spinTiming(p: PublicState, now: number) {
   const elapsed = Math.max(0, p.duration - ((p.endsAt ?? now) - now) / 1000);
@@ -41,6 +42,9 @@ function nameReel(p: PublicState, now: number) {
 function wheel(p: PublicState, now: number, isNameWheel: boolean) {
   const n = p.entries.length,
     step = 360 / Math.max(1, n);
+  const showGiftLegend = !isNameWheel &&
+    (n > 24 || p.entries.some(({ label }) => label.length > WHEEL_LABEL_LENGTH));
+  const numberSize = Math.max(5, Math.min(14, Math.floor(900 / Math.max(1, n))));
   const palette = ["#30455d", "#506179", "#243951", "#665b4c"];
   const point = (a: number) => [
     200 + 184 * Math.cos((a * Math.PI) / 180),
@@ -57,19 +61,25 @@ function wheel(p: PublicState, now: number, isNameWheel: boolean) {
       n === 1
         ? '<circle cx="200" cy="200" r="184" fill="#30455d"/>'
         : `<path d="M200 200 L${x[0]} ${x[1]} A184 184 0 ${step > 180 ? 1 : 0} 1 ${y[0]} ${y[1]} Z" fill="${palette[i === n - 1 && i % palette.length === 0 ? 1 : i % palette.length]}" stroke="#142438" stroke-width="1"/>`;
-    if (n <= (isNameWheel ? NAME_WHEEL_LIMIT : 24)) {
-      const label =
-        entry.label.length > 23 ? entry.label.slice(0, 22) + "…" : entry.label;
-      const fullName = isNameWheel && label !== entry.label
+    if (n <= NAME_WHEEL_LIMIT || showGiftLegend) {
+      const label = showGiftLegend
+        ? String(i + 1)
+        : entry.label.length > WHEEL_LABEL_LENGTH
+          ? entry.label.slice(0, WHEEL_LABEL_LENGTH - 1) + "…"
+          : entry.label;
+      const fullName = label !== entry.label
         ? `<title>${esc(entry.label)}</title>`
         : "";
       const flip = middle > 90 && middle < 270;
-      paths += `<text transform="translate(200 200) rotate(${middle})${flip ? " rotate(180)" : ""}" x="${flip ? -173 : 173}" y="5" text-anchor="${flip ? "start" : "end"}">${fullName}${esc(label)}</text>`;
+      paths += `<text transform="translate(200 200) rotate(${middle})${flip ? " rotate(180)" : ""}" x="${flip ? -173 : 173}" y="5" text-anchor="${flip ? "start" : "end"}"${showGiftLegend ? ` style="font-size:${numberSize}px"` : ""}>${fullName}${esc(label)}</text>`;
     }
   });
   const spinning = p.phase.endsWith("spinning") && !!p.endsAt && p.endsAt > now;
   const rotation = wheelRotation(p.entries, p.targetId);
-  return `<div class="wheel-wrap${spinning ? " is-spinning" : ""}" ${spinning ? "data-spinning" : ""}><svg viewBox="0 0 400 400" role="img" aria-label="${isNameWheel ? "Wheel nama peserta" : "Wheel hadiah, setiap unit satu bagian"}"><g class="wheel-rotor" style="${spinTiming(p, now)};--rotation:${rotation}deg;transform:rotate(${spinning ? 0 : rotation}deg)">${paths}</g><circle cx="200" cy="200" r="40" fill="#efd396"/><text class="wheel-center" x="200" y="205" text-anchor="middle">SPIN</text></svg></div>${!isNameWheel && n > 24 ? `<div class="wheel-names" aria-label="Nama dalam wheel">${p.entries.map((e) => `<span>${esc(e.label)}</span>`).join("")}</div>` : ""}`;
+  const legend = showGiftLegend
+    ? `<ol class="wheel-names" role="list" aria-label="Jenis hadiah dalam wheel">${p.entries.map(({ label }, i) => `<li><strong>${i + 1}.</strong> ${esc(label)}</li>`).join("")}</ol>`
+    : "";
+  return `<div class="wheel-wrap${spinning ? " is-spinning" : ""}" ${spinning ? "data-spinning" : ""}><svg viewBox="0 0 400 400" role="img" aria-label="${isNameWheel ? "Wheel nama peserta" : "Wheel jenis hadiah"}"><g class="wheel-rotor" style="${spinTiming(p, now)};--rotation:${rotation}deg;transform:rotate(${spinning ? 0 : rotation}deg)">${paths}</g><circle cx="200" cy="200" r="40" fill="#efd396"/><text class="wheel-center" x="200" y="205" text-anchor="middle">SPIN</text></svg></div>${legend}`;
 }
 export function brandMark(branding?: Branding, stage = false) {
   const b = branding ?? defaultBranding();
@@ -138,7 +148,8 @@ export function stageHTML(
     const selected = isNameSpin && p.winner
       ? `<div class="name-spin-selected"><span>${esc(p.winner)}</span></div>`
       : "";
-    content = `${isNameSpin ? `<div class="stage-prize-chip">${icon("gift")}<span>${esc(p.gift?.name)}</span></div>` : ""}<span class="stage-kicker">${isNameSpin ? "SAATNYA MENCARI PEMENANG" : "DOORPRIZE"}</span><h1>${isNameSpin ? "Siapa yang beruntung?" : "Hadiah berikutnya"}</h1>${spin}${selected}`;
+    const odds = isNameSpin ? "" : '<small>Peluang tiap jenis mengikuti jumlah unit tersisa.</small>';
+    content = `${isNameSpin ? `<div class="stage-prize-chip">${icon("gift")}<span>${esc(p.gift?.name)}</span></div>` : ""}<span class="stage-kicker">${isNameSpin ? "SAATNYA MENCARI PEMENANG" : "DOORPRIZE"}</span><h1>${isNameSpin ? "Siapa yang beruntung?" : "Hadiah berikutnya"}</h1>${spin}${selected}${odds}`;
   }
   return `<section class="stage ${compact ? "stage-compact" : ""} scene-${scene}${recap ? " stage-with-recap" : ""}" aria-label="Layar acara" data-scene="${scene}">${spotlight}${winner ? confetti(p.celebration?.at, now) : ""}<div class="stage-header"><strong>${esc(p.title)} · ${esc(p.year)}</strong><span>A moment to celebrate</span></div><div class="stage-center">${content}</div><div class="stage-footer"><span>${winner ? "Selamat menikmati hadiahnya" : candidate ? "Kami tunggu di panggung" : "Rayakan kebersamaan kita"}</span><span>DOORPRIZE</span></div></section>`;
 }

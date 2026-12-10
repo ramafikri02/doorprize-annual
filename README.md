@@ -25,14 +25,15 @@ Buka alamat Local yang dicetak Vite. Klik **Buka layar proyektor** untuk membuka
 
 ## Aturan yang diterapkan
 
-- Setiap unit hadiah memiliki peluang sama untuk menentukan urutan. Semua kategori diacak bersama; tidak ada hadiah utama atau urutan khusus senior.
+- Wheel hadiah menampilkan satu potongan berukuran sama untuk setiap jenis dengan stok tersisa. Peluang mengikuti jumlah unit tersisa. Dengan lima unit, satu jenis punya peluang lima kali jenis yang tinggal satu unit. Semua kategori diacak bersama.
 - Kategori umum, minimal 3 tahun, dan minimal 5 tahun dihitung tepat pada tanggal acara. Tepat di hari ulang tahun kerja sudah memenuhi syarat. Untuk tanggal bergabung 29 Februari, pada tahun nonkabisat ulang tahun kerja dihitung 1 Maret.
 - Peserta yang hadir, belum dinonaktifkan, dan belum memiliki kemenangan sah dapat mengikuti undian. Senior juga ikut kategori yang lebih rendah.
 - Nama yang terpilih dipilih secara acak seragam di antara peserta yang memenuhi syarat. Jika kelompok kosong, unit hadiah langsung berlaku umum.
 - Spin nama memakai wheel untuk hingga 30 peserta aktif. Jika peserta aktif lebih dari 30, proyektor dan pratinjau menampilkan nama bergulir hingga berhenti di nama terpilih.
 - Satu hadiah per peserta. Tidak hadir tidak menghabiskan stok; nama dikeluarkan dan hadiah yang sama diundi ulang, dengan evaluasi ulang kelayakan.
 - Konfirmasi menghabiskan satu unit. Hasil tersimpan sebelum animasi dimulai dan tidak dipilih ulang saat refresh. Undian berhenti ketika stok atau peserta aktif habis.
-- Setelah dimulai, penambahan/penghapusan peserta dan perubahan jumlah unit dikunci. Koreksi peserta, kategori/nama hadiah, atau tanggal acara memerlukan alasan dan hanya boleh di antara putaran. Kemenangan terdahulu tidak dihitung ulang.
+- Setelah acara dimulai, panitia bisa menambah jenis hadiah atau menaikkan jumlah unit di menu **Hadiah**. Penambahan stok dan koreksi data memerlukan alasan, tercatat di riwayat, dan hanya bisa dilakukan di antara putaran. Jumlah unit tidak bisa dikurangi selama acara. Jika stok habis dan masih ada peserta aktif, penambahan hadiah membuka kembali undian.
+- Penambahan dan penghapusan peserta hanya tersedia saat persiapan. Kemenangan terdahulu tetap berlaku setelah koreksi data.
 - Pembatalan kemenangan tercatat, mengembalikan unit, dan opsional menonaktifkan peserta. Pembatalan dapat membuka kembali acara yang sudah selesai jika tersedia peserta dan hadiah.
 
 ## Pengaturan privat, identitas, dan reset
@@ -81,7 +82,7 @@ npm run test:offline
 npm run preview
 ```
 
-`node --import tsx tests/spin-feedback.browser.mjs` memeriksa hasil render audio sepanjang durasi 3/5/8/10 detik, sinkronisasi proyektor, dan tampilan wheel saat stok berkurang tanpa server.
+`node --import tsx tests/spin-feedback.browser.mjs` memeriksa hasil render audio sepanjang durasi 3/5/8/10 detik, sinkronisasi proyektor, dan geometri serta label wheel tanpa server.
 
 `node tests/settings.browser.mjs` menguji password, kategori, logo, reset dan arsip melalui request interception browser tanpa menyalakan server. `node --import tsx tests/effects.visual.mjs` memeriksa visual efek dan audio tanpa server.
 

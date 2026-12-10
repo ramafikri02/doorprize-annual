@@ -212,13 +212,14 @@ export function activePeople(s: State): Person[] {
     (p) => p.present && !p.inactiveReason && !winners.has(p.id),
   );
 }
+const giftUnitId = (giftId: string, ordinal: number) => `${giftId}:${ordinal}`;
 export function remainingUnits(s: State): Unit[] {
   const used = new Set(activeAwards(s).map((a) => a.unitId));
   return s.gifts
     .flatMap((g) =>
       Array.from({ length: g.quantity }, (_, i) => ({
         ...g,
-        unitId: `${g.id}:${i + 1}`,
+        unitId: giftUnitId(g.id, i + 1),
       })),
     )
     .filter((u) => !used.has(u.unitId));
@@ -484,27 +485,31 @@ export function applyAction(
       break;
     }
     case "gift": {
-      const index = s.gifts.findIndex((g) => g.id === action.gift.id);
+      const gift = action.gift;
+      const index = s.gifts.findIndex((g) => g.id === gift.id);
+      const previous = s.gifts[index];
       if (s.status !== "setup") {
         quiet();
-        reason(action.reason);
+        const explanation = reason(action.reason);
         assert(
-          index >= 0,
-          "Hadiah baru tidak dapat ditambahkan setelah acara dimulai.",
+          !previous || gift.quantity >= previous.quantity,
+          "Jumlah unit tidak dapat dikurangi setelah acara dimulai.",
         );
-        assert(
-          s.gifts[index].quantity === action.gift.quantity,
-          "Jumlah unit dikunci setelah acara dimulai.",
-        );
-        log(
-          "Koreksi hadiah",
-          `${s.gifts[index].name} (${category(s.gifts[index].minYears)}) → ${action.gift.name} (${category(action.gift.minYears)})`,
-          action.reason,
-        );
+        const describe = (g: Gift) => `${g.name} (${category(g.minYears)}, ${g.quantity} unit)`;
+        if (previous) {
+          log(
+            gift.quantity > previous.quantity ? "Stok hadiah ditambah" : "Koreksi hadiah",
+            `${describe(previous)} → ${describe(gift)}`,
+            explanation,
+          );
+        } else {
+          log("Hadiah ditambahkan", describe(gift), explanation);
+        }
       }
-      if (index >= 0) s.gifts[index] = action.gift;
-      else s.gifts.push(action.gift);
+      if (previous) s.gifts[index] = gift;
+      else s.gifts.push(gift);
       validateGifts(s.gifts);
+      reopenIfReady();
       break;
     }
     case "gifts":
@@ -864,7 +869,7 @@ export function parseBackup(text: string): State {
   );
   const units = new Set(
       s.gifts.flatMap((g) =>
-        Array.from({ length: g.quantity }, (_, i) => `${g.id}:${i + 1}`),
+        Array.from({ length: g.quantity }, (_, i) => giftUnitId(g.id, i + 1)),
       ),
     ),
     persons = new Set(s.people.map((p) => p.id));
@@ -928,23 +933,24 @@ export function parseBackup(text: string): State {
   );
   if (s.round.phase !== "idle") {
     const u = s.round.unit;
+    const gift = s.gifts.find((g) => g.id === u?.id);
+    const confirmed = s.round.phase === "confirmed";
     assert(
       u &&
+        gift &&
         units.has(u.unitId) &&
-        u.unitId.startsWith(u.id + ":") &&
-        s.gifts.some((g) => g.id === u.id && g.quantity === u.quantity),
+        (confirmed ? gift.quantity >= u.quantity : gift.quantity === u.quantity),
       "Hadiah putaran tidak valid.",
     );
     validateGifts([u]);
-    if (s.round.phase !== "confirmed") {
+    const ordinal = Number(u.unitId.slice(u.id.length + 1));
+    assert(
+      ordinal <= u.quantity && giftUnitId(u.id, ordinal) === u.unitId,
+      "Hadiah putaran tidak valid.",
+    );
+    if (!confirmed) {
       assert(
-        s.gifts.some(
-          (g) =>
-            g.id === u.id &&
-            g.name === u.name &&
-            g.minYears === u.minYears &&
-            g.photo === u.photo,
-        ),
+        gift.name === u.name && gift.minYears === u.minYears && gift.photo === u.photo,
         "Hadiah putaran tidak cocok dengan stok.",
       );
       assert(!seenUnits.has(u.unitId), "Hadiah putaran sudah dimenangkan.");

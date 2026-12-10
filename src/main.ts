@@ -477,14 +477,15 @@ function peopleView() {
 }
 function giftsView() {
   const live = state.status !== "setup",
+    locked = live && !quiet(),
     remaining = remainingUnits(state);
-  return `<div class="toolbar"><p>${state.gifts.length} jenis · ${remaining.length} unit tersisa</p><div class="actions">${btn(icon("lock-keyhole") + " Impor Excel", "import-gifts", "", live)}${btn(icon("plus") + " Tambah hadiah", "add-gift", "primary", live)}</div></div>${live ? '<div class="notice compact">Data dikunci. Jumlah unit tidak dapat diubah setelah acara dimulai.</div>' : ""}${table(
+  return `<div class="toolbar"><p>${state.gifts.length} jenis · ${remaining.length} unit tersisa</p><div class="actions">${btn(icon("lock-keyhole") + " Impor Excel", "import-gifts", "", live)}${btn(icon("plus") + " Tambah hadiah", "add-gift", "primary", locked)}</div></div>${live ? `<div class="notice compact">${locked ? "Selesaikan putaran berjalan sebelum mengubah stok." : "Tambah jenis lewat Tambah hadiah atau tambah unit lewat Koreksi."}</div>` : ""}${table(
     ["Hadiah", "Jumlah", "Tersisa", "Tindakan"],
     state.gifts.map((g) => [
       `<div class="gift-cell"><span class="gift-placeholder">${icon("gift")}</span><strong>${esc(g.name)}</strong></div>`,
       String(g.quantity),
       String(remaining.filter((u) => u.id === g.id).length),
-      `<div class="row-actions">${btn(live ? "Koreksi" : "Edit", "edit-gift", "", live && !quiet(), g.id)}${!live ? btn("Hapus", "delete-gift", "danger", false, g.id) : ""}</div>`,
+      `<div class="row-actions">${btn(live ? "Koreksi" : "Edit", "edit-gift", "", locked, g.id)}${!live ? btn("Hapus", "delete-gift", "danger", false, g.id) : ""}</div>`,
     ]),
     "Belum ada hadiah. Tambahkan hadiah pertama.",
   )}`;
@@ -807,14 +808,16 @@ function changeSelectedPeople(action: "bulk-present" | "bulk-absent" | "bulk-del
 }
 function editGift(id?: string) {
   const old = state.gifts.find((g) => g.id === id),
-    live = state.status !== "setup";
+    live = state.status !== "setup",
+    minimum = live ? old?.quantity ?? 1 : 1;
   modal(
     old ? (live ? "Koreksi hadiah" : "Edit hadiah") : "Tambah hadiah",
-    `${field("Nama hadiah", `<input name="name" required maxlength="150" value="${esc(old?.name)}">`)}<div class="field-row">${field("Jumlah unit", `<input name="quantity" type="number" min="1" max="5000" required value="${old?.quantity ?? 1}" ${live ? "readonly" : ""}>`)}</div>${live ? reasonField() : ""}${modalActions()}`,
+    `${field("Nama hadiah", `<input name="name" required maxlength="150" value="${esc(old?.name)}">`)}<div class="field-row">${field("Jumlah unit", `<input name="quantity" type="number" min="${minimum}" max="5000" required value="${old?.quantity ?? 1}">`)}</div>${live ? reasonField() : ""}${modalActions()}`,
     async (f) => {
       await commit({
         type: "gift",
         gift: {
+          ...old,
           id: old?.id ?? uid(),
           name: String(f.get("name")).trim(),
           quantity: Number(f.get("quantity")),

@@ -927,15 +927,22 @@ td strong {
   justify-content: center;
   max-height: 80px;
   overflow: auto;
-  max-width: 600px;
+  width: min(600px, 100%);
   font-size: 11px;
   color: #d1dbea;
+  margin: 0;
   padding: 4px;
+  list-style: none;
 }
-.wheel-names span {
+.wheel-names li {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 3px 8px;
   background: #24354a;
   border-radius: 4px;
+}
+.wheel-names strong {
+  color: var(--gold);
 }
 .winner-mark {
   height: 68px;

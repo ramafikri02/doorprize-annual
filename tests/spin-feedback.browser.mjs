@@ -294,7 +294,7 @@ try {
     const entries = Array.from({ length: n }, (_, i) => ({
       id: String(i),
       label: [
-        "Rice cooker",
+        "Blender",
         "Rice cooker",
         "Smart TV 43″",
         "Robot vacuum",
@@ -314,6 +314,19 @@ try {
     await page.screenshot({
       path: `test-results/spin-feedback/wheel-${n}.png`,
     });
+  }
+  const longLabels = ["Voucher Belanja Sponsor A", "Voucher Belanja Sponsor B"];
+  for (const n of [2, 25]) {
+    const entries = Array.from({ length: n }, (_, i) => ({
+      id: String(i),
+      label: longLabels[i] ?? `Hadiah ${i + 1}`,
+    }));
+    await page.setContent(`<style>${css}</style>${stageHTML({ ...base, entries })}`);
+    const legend = page.getByRole("list", { name: "Jenis hadiah dalam wheel" });
+    assert.equal(await legend.getByRole("listitem").count(), n);
+    assert.equal(await legend.getByRole("listitem").nth(1).textContent(), `2. ${longLabels[1]}`);
+    assert.equal(await page.locator(".wheel-rotor text").nth(1).evaluate((text) => text.lastChild.textContent), "2");
+    assert.equal(await page.locator(".wheel-rotor text").count(), n);
   }
   const spinStart = Date.now();
   const spinState = {

@@ -14,6 +14,7 @@ import {
   type State,
 } from "../src/model.ts";
 import { publicState } from "../src/store.ts";
+import { wheelRotation } from "../src/spin-motion.ts";
 function fixture(): State {
   return {
     ...initialState(),
@@ -76,6 +77,27 @@ test("all gift units participate equally; repeated gifts remain distinct", () =>
   );
   for (let i = 0; i < units.length; i++)
     assert.equal(selectGift(s, i).round.unit?.unitId, units[i].unitId);
+});
+test("five units give one gift type five chances while its wheel still has one slice", () => {
+  const setup = fixture();
+  setup.gifts[1].quantity = 5;
+  const live = act(setup, { type: "start" });
+  const picked: string[] = [];
+  for (let index = 0; index < 6; index++) {
+    const spinning = applyAction(live, { type: "spin-gift" }, now, (choices) => {
+      assert.equal(choices, 6);
+      return index;
+    });
+    const { entries, targetId } = publicState(spinning);
+    assert.deepEqual(entries.map(({ label }) => label), ["Rice cooker", "TV"]);
+    const rotation = wheelRotation(entries, targetId) % 360;
+    assert.equal(rotation, index === 0 ? 270 : 90);
+    picked.push(spinning.round.unit!.unitId);
+  }
+  assert.deepEqual(picked, ["common:1", "senior:1", "senior:2", "senior:3", "senior:4", "senior:5"]);
+
+  const next = act(award(live), { type: "next" });
+  assert.deepEqual(publicState(next).entries, [{ id: "0", label: "TV" }]);
 });
 test("senior winning common gift leaves restricted surplus that becomes general only when group empty", () => {
   let s = award(start());
@@ -217,7 +239,7 @@ test("date, participant uniqueness, attendance and quantity validated before sta
   s.gifts[0].quantity = 1.5;
   assert.ok(preflight(s).errors.length);
 });
-test("live corrections require reasons and cannot add participants or change quantities", () => {
+test("live corrections require reasons and cannot add participants or reduce stock", () => {
   const s = start();
   assert.throws(
     () => act(s, { type: "people", rows: [s.people[0]] }),
@@ -236,8 +258,8 @@ test("live corrections require reasons and cannot add participants or change qua
     () =>
       act(s, {
         type: "gift",
-        gift: { ...s.gifts[0], quantity: 20 },
-        reason: "Tambah stok hadiah",
+        gift: { ...s.gifts[1], quantity: 2 },
+        reason: "Kurangi stok hadiah",
       }),
     /Jumlah unit/,
   );
@@ -248,6 +270,47 @@ test("live corrections require reasons and cannot add participants or change qua
   });
   assert.equal(corrected.people[0].name, "Nama baru");
   assert.equal(corrected.audit.at(-1)?.reason, "Memperbaiki salah ketik");
+});
+test("adding stock after confirmation preserves awarded unit IDs and restores from backup", () => {
+  const confirmed = award(start(), 3);
+  const stock = { ...confirmed.gifts[1], quantity: 5 };
+  const added = act(confirmed, { type: "gift", gift: stock, reason: "Tambahan dua unit dari sponsor" });
+  assert.equal(added.awards[0].unitId, "senior:3");
+  assert.deepEqual(added.round.unit, confirmed.round.unit);
+  assert.deepEqual(remainingUnits(added).map(({ unitId }) => unitId), ["common:1", "senior:1", "senior:2", "senior:4", "senior:5"]);
+  assert.match(added.audit.at(-1)!.detail, /3 unit.*5 unit/);
+  assert.equal(added.audit.at(-1)!.reason, "Tambahan dua unit dari sponsor");
+  const restored = parseBackup(JSON.stringify(added));
+  assert.deepEqual(restored.gifts, added.gifts);
+  assert.deepEqual(restored.awards, confirmed.awards);
+  assert.deepEqual(restored.round.unit, confirmed.round.unit);
+  assert.throws(
+    () => act(added, { type: "gift", gift: { ...stock, quantity: 2 }, reason: "Stok dikoreksi" }),
+    /Jumlah unit/,
+  );
+});
+test("a new gift requires a reason and a quiet round, and can reopen a sold-out event", () => {
+  const gift = { id: "sponsor", name: "Voucher sponsor", quantity: 2, minYears: 0 as const };
+  const add = { type: "gift", gift, reason: "Hadiah dari sponsor" } as const;
+  const setup = fixture();
+  setup.gifts = setup.gifts.slice(0, 1);
+  const live = act(setup, { type: "start" });
+  assert.throws(() => act(live, { type: "gift", gift }), /alasan/);
+  for (const pending of [act(live, { type: "spin-gift" }), selectGift(live), candidate(selectGift(live))]) {
+    assert.throws(() => act(pending, add), /Selesaikan putaran/);
+    assert.throws(() => act(pending, { ...add, gift: { ...live.gifts[0], quantity: 2 } }), /Selesaikan putaran/);
+  }
+  const finished = act(award(live), { type: "next" });
+  assert.equal(finished.status, "finished");
+  const reopened = act(finished, add);
+  assert.equal(reopened.status, "live");
+  assert.equal(reopened.audit.at(-1)?.reason, add.reason);
+  assert.deepEqual(publicState(reopened).entries, [{ id: "0", label: gift.name }]);
+  assert.deepEqual(parseBackup(JSON.stringify(reopened)), reopened);
+
+  const single = act({ ...setup, people: setup.people.slice(0, 1) }, { type: "start" });
+  const noParticipants = act(award(single), { type: "next" });
+  assert.equal(act(noParticipants, add).status, "finished");
 });
 test("public projector state contains neither tenure nor categories nor audit nor eligible list", () => {
   const s = candidate(selectGift(start(), 1));
