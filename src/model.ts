@@ -140,6 +140,8 @@ export type Action =
   | { type: "deactivate"; id: string; reason: string }
   | { type: "reactivate"; id: string; reason: string }
   | { type: "attendance"; id: string; present: boolean; reason?: string }
+  | { type: "bulk-attendance"; ids: readonly string[]; present: boolean; reason?: string }
+  | { type: "bulk-delete-people"; ids: readonly string[] }
   | { type: "void"; id: string; reason: string; exclude: boolean }
   | { type: "branding"; branding: Branding }
   | { type: "reset-draw" }
@@ -194,6 +196,14 @@ export function canToggleRecap(status: State["status"], phase: Phase) {
   return status === "live" && (phase === "idle" || phase === "confirmed");
 }
 export const activeAwards = (s: State) => s.awards.filter((a) => !a.voidedAt);
+export function bulkPeopleTargets(s: State, ids: readonly string[]) {
+  const selected = new Set(ids);
+  const winners = new Set(activeAwards(s).map((award) => award.personId));
+  return s.people.filter(
+    (person) =>
+      selected.has(person.id) && !person.inactiveReason && !winners.has(person.id),
+  );
+}
 export function activePeople(s: State): Person[] {
   const winners = new Set(activeAwards(s).map((a) => a.personId));
   return s.people.filter(
@@ -462,6 +472,13 @@ export function applyAction(
       setup();
       s.people = s.people.filter((p) => p.id !== action.id);
       break;
+    case "bulk-delete-people": {
+      setup();
+      const targets = new Set(bulkPeopleTargets(s, action.ids).map((p) => p.id));
+      if (!targets.size) return source;
+      s.people = s.people.filter((p) => !targets.has(p.id));
+      break;
+    }
     case "delete-gift":
       setup();
       s.gifts = s.gifts.filter((g) => g.id !== action.id);
@@ -657,6 +674,24 @@ export function applyAction(
         s.round = idleRound();
         log("Acara selesai", "Peserta aktif habis.");
       }
+      break;
+    }
+    case "bulk-attendance": {
+      quiet();
+      assert(typeof action.present === "boolean", "Status hadir tidak valid.");
+      const explanation = s.status === "setup" ? undefined : reason(action.reason);
+      const targets = bulkPeopleTargets(s, action.ids);
+      if (!targets.length) return source;
+      for (const person of targets) person.present = action.present;
+      if (explanation) {
+        const status = action.present ? "hadir" : "tidak hadir";
+        log(
+          "Perubahan kehadiran massal",
+          `${targets.length} peserta ditandai ${status}. ID: ${targets.map((p) => p.id).join(", ")}.`,
+          explanation,
+        );
+      }
+      reopenIfReady();
       break;
     }
     case "attendance":

@@ -436,6 +436,19 @@ svg.lucide {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
+.people-selection {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+.selection-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+}
 .search {
   display: flex;
   align-items: center;

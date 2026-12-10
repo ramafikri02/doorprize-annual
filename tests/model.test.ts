@@ -503,3 +503,31 @@ test("reactivation preserves attendance, and check-in can reopen an event with s
     assert.deepEqual(activePeople(checkedIn).map((p) => p.id), ["A"]);
   }
 });
+
+test("bulk attendance records one reason and skips winners and inactive people", () => {
+  const s = act(award(start()), {
+    type: "deactivate",
+    id: "B",
+    reason: "Peserta pulang",
+  });
+  const action = {
+    type: "bulk-attendance",
+    ids: ["A", "B", "C", "D"],
+    present: false,
+    reason: "Belum tiba di lokasi",
+  } as const;
+
+  assert.throws(() => act(s, { ...action, reason: "  " }), /alasan/i);
+  const next = act(s, action);
+  assert.equal(next.revision, s.revision + 1);
+  assert.deepEqual(s.people.map((p) => p.present), [true, true, true, true, true]);
+  assert.deepEqual(next.people.map((p) => p.present), [true, true, false, false, true]);
+  assert.deepEqual(
+    next.audit.slice(s.audit.length).map(({ type, detail, reason }) => ({ type, detail, reason })),
+    [{
+      type: "Perubahan kehadiran massal",
+      detail: "2 peserta ditandai tidak hadir. ID: C, D.",
+      reason: "Belum tiba di lokasi",
+    }],
+  );
+});

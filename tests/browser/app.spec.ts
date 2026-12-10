@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import { initialState, type State } from "../../src/model";
 async function prepareSample(page: Page) {
   await page.goto("/");
@@ -503,3 +504,169 @@ test("table protects active draws and winners, logs corrections, and reopens the
   await expect(page.getByRole("cell", { name: "Peserta diaktifkan kembali", exact: true })).toBeVisible();
   await expect(page.getByRole("cell", { name: /Andi Pratama/ })).toBeVisible();
 });
+
+test("selecting all filtered participants spans pages and bulk deletion requires confirmation", async ({ page }) => {
+  const fixture: State = {
+    ...initialState(),
+    people: [
+      ...Array.from({ length: 52 }, (_, i) => ({
+        id: `A-${i + 1}`,
+        name: `Tim A ${i + 1}`,
+        joined: "2020-01-01",
+        present: true,
+        ...(i === 51 ? { inactiveReason: "Sudah pulang" } : {}),
+      })),
+      { id: "A-53", name: "Tim A 53", joined: "2020-01-01", present: false },
+      { id: "B-1", name: "Tim B 1", joined: "2020-01-01", present: true },
+    ],
+  };
+  await restoreParticipants(page, fixture);
+
+  const search = page.getByRole("textbox", { name: "Cari nama atau ID karyawan" });
+  await search.fill("Tim A");
+  await page.getByRole("button", { name: "Hadir 51", exact: true }).click();
+  const all = page.getByRole("checkbox", { name: "Pilih semua hasil filter" });
+  const first = page.getByRole("checkbox", { name: "Pilih Tim A 1 (A-1)", exact: true });
+  await first.check();
+  await expect(page.getByText("1 peserta dipilih", { exact: true })).toBeVisible();
+  await expect(all).toHaveJSProperty("indeterminate", true);
+  await all.click();
+  await expect(page.getByText("51 peserta dipilih", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Berikutnya", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Pilih Tim A 51 (A-51)" })).toBeChecked();
+
+  const remove = page.getByRole("button", { name: "Hapus yang dipilih", exact: true });
+  const dialog = page.getByRole("dialog");
+  await remove.click();
+  await expect(dialog).toContainText("51 peserta");
+  await dialog.getByRole("button", { name: "Batal", exact: true }).click();
+  await expect(page.getByText("51 peserta dipilih", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Persiapan", exact: true }).click();
+  await page.getByRole("button", { name: "Peserta", exact: true }).click();
+  await expect(page.getByText("0 peserta dipilih", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Semua 53", exact: true }).click();
+  await all.check();
+  await remove.click();
+  await expect(dialog).toContainText("53 peserta");
+  await dialog.getByRole("button", { name: "Hapus yang dipilih", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "52 peserta dihapus. 1 peserta dilewati." })).toBeVisible();
+  await expect(page.getByText("0 peserta dipilih", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("row").filter({ hasText: "Tim A 52" })).toContainText("Nonaktif");
+  await expect(page.getByRole("row").filter({ hasText: "Tim A 51" })).toHaveCount(0);
+  const otherTeam = page.getByRole("row").filter({ hasText: "Tim B 1" });
+  await otherTeam.getByRole("checkbox").check();
+  await otherTeam.getByRole("button", { name: "Hapus", exact: true }).click();
+  await dialog.getByRole("button", { name: "Ya, lanjutkan", exact: true }).click();
+  await expect(otherTeam).toHaveCount(0);
+  await expect(page.getByText("0 peserta dipilih", { exact: true })).toBeVisible();
+  await expect(remove).toBeDisabled();
+});
+
+test("bulk attendance rolls back a failed save and records one correction on retry", async ({ page }) => {
+  const fixture: State = {
+    ...initialState(),
+    status: "live",
+    people: ["A", "B", "C", "D", "E"].map((id) => ({
+      id,
+      name: id === "E" ? "Tim lain" : `Tim A ${id}`,
+      joined: "2020-01-01",
+      present: true,
+      ...(id === "B" ? { inactiveReason: "Sudah pulang" } : {}),
+    })),
+    gifts: [{ id: "voucher", name: "Voucher", quantity: 2, minYears: 0 }],
+    awards: [{
+      id: "award",
+      personId: "A",
+      personName: "Tim A A",
+      unitId: "voucher:1",
+      giftName: "Voucher",
+      at: "2026-11-05T08:00:00.000Z",
+    }],
+  };
+  await restoreParticipants(page, fixture);
+
+  const bulk = page.getByRole("group", { name: "Aksi massal peserta" });
+  const all = bulk.getByRole("checkbox", { name: "Pilih semua hasil filter" });
+  const search = page.getByRole("textbox", { name: "Cari nama atau ID karyawan" });
+  const dialog = page.getByRole("dialog");
+  const reason = dialog.getByRole("textbox", { name: "Alasan koreksi" });
+  const absent = dialog.getByRole("button", { name: "Tandai tidak hadir", exact: true });
+  const explanation = "Belum tiba di lokasi";
+  await expect(bulk.getByRole("button", { name: "Hapus yang dipilih" })).toHaveCount(0);
+  await search.fill("Tim A");
+  await all.check();
+  await bulk.getByRole("button", { name: "Tandai tidak hadir", exact: true }).click();
+  await expect(reason).toHaveCount(1);
+  await absent.click();
+  await expect(dialog).toBeVisible();
+  await expect(reason).toHaveAttribute("required", "");
+  await reason.fill(explanation);
+
+  // Abort at the storage boundary after the private and public writes are queued.
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+      const request = put.call(this, value, key);
+      if (this.name === "documents" && key === "public") {
+        IDBObjectStore.prototype.put = put;
+        this.transaction.abort();
+      }
+      return request;
+    };
+  });
+  await absent.click();
+  await expect(dialog.getByRole("alert")).toContainText("Penyimpanan gagal");
+  await dialog.getByRole("button", { name: "Batal", exact: true }).click();
+  await expect(bulk.getByText("4 peserta dipilih")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Hadir 3", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tidak hadir 0", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Riwayat", exact: true }).click();
+  await expect(page.getByRole("cell", { name: "Perubahan kehadiran massal" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Peserta", exact: true }).click();
+
+  await search.fill("Tim A");
+  await all.check();
+  await bulk.getByRole("button", { name: "Tandai tidak hadir", exact: true }).click();
+  await reason.fill(explanation);
+  await absent.click();
+  await expect(page.getByRole("status").filter({
+    hasText: "2 peserta ditandai tidak hadir. 2 peserta dilewati.",
+  })).toBeVisible();
+  await expect(bulk.getByText("0 peserta dipilih")).toBeVisible();
+  await page.getByRole("button", { name: "Riwayat", exact: true }).click();
+  await expect(page.getByRole("cell", { name: "Perubahan kehadiran massal" })).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Cadangan", exact: true }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Unduh cadangan JSON" }).click();
+  const saved: State = JSON.parse(await readFile((await (await download).path())!, "utf8"));
+  expect(saved.people.map((person) => person.present)).toEqual([true, true, false, false, true]);
+  expect(saved.audit.filter((entry) => entry.type === "Perubahan kehadiran massal")).toEqual([
+    expect.objectContaining({ detail: "2 peserta ditandai tidak hadir. ID: C, D.", reason: explanation }),
+  ]);
+
+  await page.getByRole("button", { name: "Peserta", exact: true }).click();
+  await page.getByRole("button", { name: "Tidak hadir 2", exact: true }).click();
+  await all.check();
+  await bulk.getByRole("button", { name: "Tandai hadir", exact: true }).click();
+  await reason.fill("Peserta sudah tiba");
+  await dialog.getByRole("button", { name: "Tandai hadir", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Hadir 2", exact: true })).toBeVisible();
+});
+
+async function restoreParticipants(page: Page, fixture: State) {
+  await page.goto("/#backup");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Pulihkan cadangan" }).click();
+  await (await chooser).setFiles({
+    name: "peserta.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await page.getByRole("button", { name: "Pulihkan sesi" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.getByRole("button", { name: "Peserta", exact: true }).click();
+}

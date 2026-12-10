@@ -4,11 +4,11 @@
 
 **Blocked by:** 03 (Status peserta langsung dari tabel)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Checkbox per baris dan checkbox "pilih semua hasil filter" (bukan hanya halaman yang tampil); jumlah yang dipilih selalu terlihat
-- [ ] Aksi "Tandai hadir" dan "Tandai tidak hadir" untuk yang dipilih; setelah acara dimulai cukup satu alasan untuk semua, tercatat di riwayat sebagai satu kejadian yang menyebut jumlah dan ID peserta
-- [ ] Aksi "Hapus yang dipilih" hanya ada saat persiapan, dengan dialog konfirmasi yang menyebut jumlahnya
-- [ ] Peserta yang sudah menang atau nonaktif dilewati, dan ringkasan setelah aksi menyebut berapa yang dilewati
-- [ ] Pilihan direset setelah aksi selesai atau saat pindah halaman menu
-- [ ] Aksi massal dijalankan sebagai satu perubahan tersimpan (tidak setengah jadi kalau gagal)
+- [x] Checkbox per baris dan checkbox "pilih semua hasil filter" (bukan hanya halaman yang tampil); jumlah yang dipilih selalu terlihat
+- [x] Aksi "Tandai hadir" dan "Tandai tidak hadir" untuk yang dipilih; setelah acara dimulai cukup satu alasan untuk semua, tercatat di riwayat sebagai satu kejadian yang menyebut jumlah dan ID peserta
+- [x] Aksi "Hapus yang dipilih" hanya ada saat persiapan, dengan dialog konfirmasi yang menyebut jumlahnya
+- [x] Peserta yang sudah menang atau nonaktif dilewati, dan ringkasan setelah aksi menyebut berapa yang dilewati
+- [x] Pilihan direset setelah aksi selesai atau saat pindah halaman menu
+- [x] Aksi massal dijalankan sebagai satu perubahan tersimpan (tidak setengah jadi kalau gagal)

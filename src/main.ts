@@ -30,6 +30,7 @@ import {
   activeAwards,
   activePeople,
   assert,
+  bulkPeopleTargets,
   canToggleRecap,
   category,
   defaultBranding,
@@ -137,6 +138,7 @@ const peopleStatusLabels = {
 };
 type PeopleFilter = keyof typeof peopleStatusLabels;
 let peopleFilter: PeopleFilter = "all";
+const selectedPeople = new Set<string>();
 let search = "",
   peoplePage = 0,
   historyPage = 0;
@@ -250,6 +252,8 @@ async function commit(action: Action) {
   if (label) label.textContent = "Menyimpan…";
   try {
     state = await dispatch(state.revision, action);
+    if (action.type === "bulk-attendance" || action.type === "bulk-delete-people")
+      selectedPeople.clear();
     render();
   } finally {
     writes--;
@@ -268,6 +272,7 @@ async function safe(task: () => Promise<void>) {
     toast((e as Error).message, true);
     const current = await read<State>("state");
     if (current) {
+      if (current.id !== state.id) selectedPeople.clear();
       state = current;
       render();
     }
@@ -277,6 +282,7 @@ async function safe(task: () => Promise<void>) {
 }
 function navigate(next: Screen) {
   if (screen !== next) {
+    selectedPeople.clear();
     settingsUnlocked = false;
     if (dialog.open && !dialogBusy) dialog.close();
   }
@@ -333,9 +339,7 @@ function drawView() {
     : "";
   return `<div class="statline"><span><strong>${activeCount}</strong> peserta aktif</span><span><strong>${remainingUnits(state).length}</strong> unit tersisa</span><span><strong>${activeAwards(state).length}</strong> pemenang</span></div><div class="draw-grid"><div class="stage-preview"><div class="preview-label"><span>PRATINJAU LAYAR ACARA</span><span>Tampilan publik</span></div>${stageHTML(publicState(state), true)}</div><section class="panel draw-control"><div class="steps"><span class="${["idle", "gift-spinning"].includes(r.phase) ? "on" : ""}">1 Hadiah</span><span class="${["gift-ready", "name-spinning"].includes(r.phase) ? "on" : ""}">2 Nama</span><span class="${pending || confirmed ? "on" : ""}">3 Konfirmasi</span></div><div><span class="overline">${ended ? "ACARA SELESAI" : confirmed ? "KEMENANGAN DICATAT" : pending ? "MENUNGGU KONFIRMASI" : "PUTARAN " + (state.awards.length + 1)}</span><h3 class="control-value">${ended ? "Terima kasih!" : pending || confirmed ? esc(candidate?.name) : r.phase === "gift-spinning" ? "Hadiah sedang diundi" : unit ? esc(unit.name) : "Belum ada hadiah"}</h3>${pending || confirmed ? `<p>${esc(candidate?.id)} · ${esc(unit?.name)}</p>` : ""}</div>${ended ? `<div class="notice">${!remainingUnits(state).length ? "Seluruh hadiah telah dibagikan." : "Peserta aktif sudah habis. Hadiah tersisa tetap tercatat."}</div>${btn("Lihat hasil", "go-history")}` : confirmed ? '<div class="notice success">Peserta keluar dari undian. Satu unit hadiah sudah dibagikan.</div>' : "<p>Siapkan putaran, lalu konfirmasikan pemenang setelah hadir di panggung.</p>"}<div class="draw-actions">${pending ? `<div class="timer-panel"><span>Panggilan MC · maksimal 3 kali</span><strong id="call-timer">${callTimer(r.callEndsAt)}</strong></div>${btn(r.callEndsAt ? "Ulangi timer 60 detik" : "Mulai timer 60 detik", "call")}` : ""}${btn(spinning ? icon("loader-circle") + label : label, action, "primary block", ended || spinning || noSpin)}${recapButton}${confirmed && !ended && !state.recapOpen ? btn(icon("party-popper") + " Rayakan lagi", "celebrate", "celebrate-button") : ""}${pending ? `${btn("Tidak hadir, undi ulang", "absent", "danger")}<small>Peserta dikeluarkan; hadiah tetap sama.</small>` : ""}</div></section></div><div class="recent"><span>HASIL TERAKHIR</span><strong>${latest ? esc(latest.personName + " · " + latest.giftName) : "Belum ada kemenangan dikonfirmasi"}</strong></div>`;
 }
-function peopleView() {
-  const live = state.status !== "setup";
-  const locked = !quiet();
+function filterPeople() {
   const winners = new Set(activeAwards(state).map((award) => award.personId));
   const query = search.trim().toLowerCase();
   const counts = { all: 0, present: 0, absent: 0, won: 0, inactive: 0 };
@@ -354,6 +358,22 @@ function peopleView() {
     if (peopleFilter === "all" || peopleFilter === status)
       filtered.push({ person, status });
   }
+  return { counts, filtered };
+}
+function peopleView() {
+  const live = state.status !== "setup";
+  const locked = !quiet();
+  if (selectedPeople.size) {
+    const currentIds = new Set(state.people.map((person) => person.id));
+    for (const id of selectedPeople) {
+      if (!currentIds.has(id)) selectedPeople.delete(id);
+    }
+  }
+  const { counts, filtered } = filterPeople();
+  const selectedMatches = filtered.filter(({ person }) => selectedPeople.has(person.id)).length;
+  const allSelected = filtered.length > 0 && selectedMatches === filtered.length;
+  const selectedElsewhere = selectedPeople.size - selectedMatches;
+  const noSelection = selectedPeople.size === 0;
   const filters = (Object.keys(peopleStatusLabels) as PeopleFilter[])
     .map((status) =>
       `<button type="button" data-action="people-filter" data-id="${status}" aria-pressed="${peopleFilter === status}">${peopleStatusLabels[status]} <span class="badge">${counts[status]}</span></button>`,
@@ -382,6 +402,7 @@ function peopleView() {
           ? btn("Nonaktifkan", "deactivate", "", locked || state.status === "finished", id)
           : "";
       return [
+        `<input type="checkbox" data-select-person="${esc(id)}" aria-label="Pilih ${esc(name)} (${esc(id)})" ${selectedPeople.has(id) ? "checked" : ""}>`,
         esc(name) + `<small>${esc(id)}</small>`,
         esc(joined),
         `${Math.max(0, yearsAt(joined, state.date))} tahun`,
@@ -392,7 +413,19 @@ function peopleView() {
   return `<div class="toolbar"><label class="search">${icon("search")}<input id="people-search" aria-label="Cari nama atau ID karyawan" placeholder="Cari nama atau ID karyawan" value="${esc(search)}"></label><div class="actions">${btn("Template Excel", "template-people")}${btn("Impor Excel", "import-people", "", live)}${btn(icon("plus") + " Tambah peserta", "add-person", "primary", live)}</div></div>
   <div class="people-filters" role="group" aria-label="Filter status peserta">${filters}</div>
   ${live ? `<div class="notice compact">${locked ? "Selesaikan putaran untuk mengubah status peserta." : "Koreksi peserta setelah acara dimulai memerlukan alasan."}</div>` : ""}
-  ${table(["Karyawan", "Tanggal bergabung", "Masa kerja", "Status", "Tindakan"], rows, "Belum ada peserta yang cocok")}
+  <div class="toolbar people-selection" role="group" aria-label="Aksi massal peserta">
+    <div class="selection-controls">
+      <label class="checkbox"><input id="people-select-all" type="checkbox" ${allSelected ? "checked" : ""} ${selectedMatches && !allSelected ? "data-partial" : ""} ${filtered.length ? "" : "disabled"}> Pilih semua hasil filter</label>
+      <p><strong>${selectedPeople.size} peserta dipilih</strong>${selectedElsewhere ? ` · ${selectedElsewhere} di luar filter` : ""}</p>
+    </div>
+    <div class="actions">
+      ${btn("Kosongkan pilihan", "clear-people-selection", "", noSelection)}
+      ${btn("Tandai hadir", "bulk-present", "", noSelection || locked)}
+      ${btn("Tandai tidak hadir", "bulk-absent", "", noSelection || locked)}
+      ${live ? "" : btn("Hapus yang dipilih", "bulk-delete", "danger", noSelection || locked)}
+    </div>
+  </div>
+  ${table(["Pilih", "Karyawan", "Tanggal bergabung", "Masa kerja", "Status", "Tindakan"], rows, "Belum ada peserta yang cocok")}
   <div class="pagination"><span>${filtered.length} peserta${pages > 1 ? ` · halaman ${peoplePage + 1}/${pages}` : ""}</span>${pages > 1 ? `<div>${btn("Sebelumnya", "people-prev", "", peoplePage === 0)}${btn("Berikutnya", "people-next", "", peoplePage >= pages - 1)}</div>` : ""}</div>`;
 }
 function giftsView() {
@@ -615,6 +648,8 @@ function render() {
       next.focus();
       if (position !== null) next.setSelectionRange(position, position);
     });
+  const selectAll = app.querySelector<HTMLInputElement>("#people-select-all");
+  if (selectAll) selectAll.indeterminate = selectAll.hasAttribute("data-partial");
   bindPrivateSettings();
   updateRecapScroll();
   enhance();
@@ -679,6 +714,30 @@ function changePersonStatus(
     async (form) => commit(change(String(form.get("reason")))),
   );
 }
+function changeSelectedPeople(action: "bulk-present" | "bulk-absent" | "bulk-delete") {
+  const ids = [...selectedPeople];
+  const deleting = action === "bulk-delete";
+  const present = action === "bulk-present";
+  const label = deleting ? "Hapus yang dipilih" : present ? "Tandai hadir" : "Tandai tidak hadir";
+  const needsReason = state.status !== "setup";
+  const save = async (reason?: string) => {
+    const count = bulkPeopleTargets(state, ids).length;
+    await commit(
+      deleting ? { type: "bulk-delete-people", ids } : { type: "bulk-attendance", ids, present, reason },
+    );
+    const result = deleting ? "dihapus" : present ? "ditandai hadir" : "ditandai tidak hadir";
+    toast(`${count} peserta ${result}. ${ids.length - count} peserta dilewati.`);
+  };
+  if (!deleting && !needsReason) {
+    void safe(() => save());
+    return;
+  }
+  modal(
+    deleting ? "Hapus peserta yang dipilih?" : `${label} peserta yang dipilih?`,
+    `<p>${ids.length} peserta dipilih.</p>${needsReason ? reasonField() : ""}${modalActions(label, deleting)}`,
+    async (form) => save(String(form.get("reason") ?? "")),
+  );
+}
 function editGift(id?: string) {
   const old = state.gifts.find((g) => g.id === id),
     live = state.status !== "setup";
@@ -733,6 +792,23 @@ function confirmation(
     async () => commit(action),
   );
 }
+
+app.addEventListener("change", (event) => {
+  if (projector || screen !== "people" || !(event.target instanceof HTMLInputElement)) return;
+  const input = event.target;
+  const id = input.dataset.selectPerson;
+  const all = input.id === "people-select-all";
+  if (!all && id === undefined) return;
+  const ids = all ? filterPeople().filtered.map(({ person }) => person.id) : [id!];
+  for (const personId of ids) {
+    if (input.checked) selectedPeople.add(personId);
+    else selectedPeople.delete(personId);
+  }
+  render();
+  app.querySelector<HTMLInputElement>(
+    all ? "#people-select-all" : `[data-select-person="${CSS.escape(id!)}"]`,
+  )?.focus();
+});
 
 app.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLButtonElement>(
@@ -1025,6 +1101,15 @@ app.addEventListener("click", (event) => {
     render();
     return;
   }
+  if (action === "clear-people-selection") {
+    selectedPeople.clear();
+    render();
+    return;
+  }
+  if (action === "bulk-present" || action === "bulk-absent" || action === "bulk-delete") {
+    changeSelectedPeople(action);
+    return;
+  }
   if (action === "history-prev" || action === "history-next") {
     historyPage += action.endsWith("next") ? 1 : -1;
     render();
@@ -1122,6 +1207,7 @@ async function refresh() {
   } else {
     const latest = await read<State>("state");
     if (latest && latest.revision > (state?.revision ?? -1)) {
+      if (latest.id !== state?.id) selectedPeople.clear();
       state = latest;
       render();
     }
