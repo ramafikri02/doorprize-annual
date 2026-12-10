@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Buka alamat Local yang dicetak Vite. Klik **Buka layar proyektor** untuk membuka `/projector` pada browser/profil yang sama. Pindahkan jendela tersebut ke proyektor dalam mode **Extend**, kemudian klik **Layar penuh**. Layar proyektor membaca snapshot publik tanpa tanggal bergabung, kategori hadiah, atau daftar peserta yang memenuhi syarat.
+Buka alamat Local yang dicetak Vite. Klik **Buka layar proyektor** untuk membuka `/projector` pada browser/profil yang sama. Mode **Extend**: pindahkan jendela tersebut ke proyektor, lalu klik **Layar penuh**. Mode **Duplicate**: cukup **Layar penuh**; klik layar atau tekan Spasi untuk spin hadiah, spin nama, dan putaran berikutnya. Konfirmasi pemenang dan **Tidak hadir, undi ulang** ada di tombol pojok kanan bawah (muncul saat kursor diarahkan ke sana). Spin tetap selesai walau panel panitia ditutup. Layar proyektor membaca snapshot publik tanpa tanggal bergabung, kategori hadiah, atau daftar peserta yang memenuhi syarat.
 
 ## Alur operator
 

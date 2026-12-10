@@ -19,6 +19,7 @@
   --soft: #eef1f5;
   --navy: #192b41;
   --gold: #efd396;
+  --header-h: 72px;
 }
 * {
   box-sizing: border-box;
@@ -141,13 +142,16 @@ svg.lucide {
 }
 .app-header {
   padding: 17px 30px;
-  min-height: 72px;
+  min-height: var(--header-h);
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 20px;
   background: #fff;
   border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 10;
 }
 .brand {
   display: flex;
@@ -203,9 +207,15 @@ svg.lucide {
 .app-layout {
   display: grid;
   grid-template-columns: 190px minmax(0, 1fr);
-  min-height: calc(100vh - 72px);
+  min-height: calc(100vh - var(--header-h));
 }
+/* Sticky so the menu stays reachable on long pages. */
 .sidebar {
+  position: sticky;
+  top: var(--header-h);
+  align-self: start;
+  height: calc(100vh - var(--header-h));
+  overflow-y: auto;
   background: #fff;
   border-right: 1px solid var(--line);
   padding: 30px 14px;
@@ -242,7 +252,7 @@ svg.lucide {
   margin-top: auto;
   display: flex;
   gap: 9px;
-  padding: 60px 12px 0;
+  padding: 24px 12px 0;
   color: var(--sub);
   font-size: 12px;
 }
@@ -1188,13 +1198,22 @@ html:fullscreen .projector-tools:focus-within {
   .app-layout {
     display: block;
   }
+  .app-header {
+    position: static;
+  }
   .sidebar {
+    top: 0;
+    z-index: 9;
+    height: auto;
     flex-direction: row;
-    flex-wrap: wrap;
+    overflow-x: auto;
     padding: 8px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
     gap: 3px;
+  }
+  .sidebar button {
+    flex-shrink: 0;
   }
   .sidebar > .overline,
   .sidebar-footer {
@@ -1480,4 +1499,48 @@ html:fullscreen body.projector .projector-tools:focus-within {
     flex-wrap: wrap;
     align-items: flex-start;
   }
+}
+
+.table-title {
+  margin-bottom: 14px;
+}
+.danger-zone .danger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.danger-zone .danger-row p {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+.danger-zone .danger-row button {
+  flex-shrink: 0;
+}
+@media (max-width: 580px) {
+  .danger-zone .danger-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+/* Projector doubles as the control surface in Duplicate mode. */
+.projector .stage.is-actionable {
+  cursor: pointer;
+}
+#projector-controls {
+  display: contents;
+}
+.projector-tools .projector-primary {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #142438;
+  font-weight: 600;
+}
+.projector-tools .projector-primary:hover:not(:disabled) {
+  background: #f6e2b5;
+}
+td:first-child {
+  min-width: 140px;
 }

@@ -56,7 +56,7 @@ test("Excel import validates whole batch, preserves dates and rejects duplicate 
     buffer: invalid,
   });
   await expect(page.getByRole("alert")).toContainText("Tanggal bergabung");
-  await expect(page.getByText("2 peserta · halaman 1/1")).toBeVisible();
+  await expect(page.getByText("2 peserta", { exact: true })).toBeVisible();
   chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Impor Excel", exact: true }).click();
   await (
