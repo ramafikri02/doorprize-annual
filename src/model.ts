@@ -6,6 +6,7 @@ export type Person = {
   present: boolean;
   inactiveReason?: string;
 };
+export type PeopleImportMode = "add" | "upsert" | "replace";
 export type Gift = {
   id: string;
   name: string;
@@ -122,6 +123,7 @@ export type Action =
       reason?: string;
     }
   | { type: "people"; rows: Person[]; reason?: string }
+  | { type: "replace-people"; rows: Person[] }
   | { type: "gift"; gift: Gift; reason?: string }
   | { type: "gifts"; rows: Gift[] }
   | { type: "delete-person"; id: string }
@@ -232,6 +234,9 @@ export function eligibility(s: State, unit: Unit) {
     fallback: eligible.length === 0 && unit.minYears > 0,
   };
 }
+function validatePeopleCount(count: number) {
+  assert(count <= 5000, "Maksimal 5.000 peserta per acara.");
+}
 export function validatePeople(rows: Person[], date: string) {
   const ids = new Set<string>();
   for (const p of rows) {
@@ -255,7 +260,41 @@ export function validatePeople(rows: Person[], date: string) {
       "Alasan nonaktif tidak valid.",
     );
   }
-  assert(rows.length <= 5000, "Maksimal 5.000 peserta per acara.");
+  validatePeopleCount(rows.length);
+}
+export function planPeopleImport(s: State, rows: Person[], mode: PeopleImportMode) {
+  const live = s.status !== "setup";
+  assert(!live || mode === "upsert", "Setelah acara dimulai hanya peserta terdaftar yang dapat diperbarui.");
+  const replacing = mode === "replace";
+  const existing = new Map(s.people.map((p) => [p.id, p]));
+  const winners = new Set(activeAwards(s).map((award) => award.personId));
+  const changes: Person[] = [];
+  let added = 0, updated = 0;
+  let protectedAttendance = false;
+  for (const imported of rows) {
+    const old = existing.get(imported.id);
+    if (!old && live) continue;
+    let person = imported;
+    if (old && winners.has(old.id) && old.present !== person.present) {
+      person = { ...person, present: old.present };
+      protectedAttendance = true;
+    }
+    if (!old) {
+      added++;
+    } else if (
+      mode === "add" ||
+      (person.name === old.name && person.joined === old.joined &&
+        person.present === old.present && !(replacing && old.inactiveReason))
+    ) {
+      continue;
+    } else {
+      updated++;
+    }
+    changes.push(person);
+  }
+  const removed = replacing ? s.people.length - (rows.length - added) : 0;
+  validatePeopleCount(s.people.length + added - removed);
+  return { changes, added, updated, skipped: rows.length - changes.length, removed, protectedAttendance };
 }
 export function validateGifts(rows: Gift[]) {
   const ids = new Set<string>();
@@ -401,17 +440,22 @@ export function applyAction(
       s.duration = action.duration;
       break;
     }
+    case "replace-people":
+      setup();
+      validatePeople(action.rows, s.date);
+      s.people = structuredClone(action.rows);
+      break;
     case "people": {
+      const byId = new Map(s.people.map((p) => [p.id, p]));
       if (s.status !== "setup") {
         quiet();
         reason(action.reason);
         assert(
-          action.rows.every((p) => s.people.some((old) => old.id === p.id)),
+          action.rows.every((p) => byId.has(p.id)),
           "Peserta baru tidak dapat ditambahkan setelah acara dimulai.",
         );
       }
       validatePeople(action.rows, s.date);
-      const byId = new Map(s.people.map((p) => [p.id, p]));
       const winners = new Set(activeAwards(s).map((award) => award.personId));
       let checkedIn = false;
       for (const p of action.rows) {

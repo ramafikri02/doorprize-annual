@@ -33,23 +33,23 @@ async function rows(file: File) {
   const header = (sheet.getRow(1).values as unknown[])
     .slice(1)
     .map((v) => cellText(v).toLowerCase());
-  const result: Record<string, string>[] = [];
-  sheet.eachRow((row, index) => {
-    if (index === 1) return;
+  const result: { rowNumber: number; record: Record<string, string> }[] = [];
+  sheet.eachRow((row, rowNumber) => {
+    if (rowNumber === 1) return;
     const values = (row.values as unknown[]).slice(1);
     if (!values.some((v) => v !== null && v !== undefined && v !== "")) return;
     const record: Record<string, string> = {};
     header.forEach((key, i) => {
       if (key) record[key] = cellText(row.getCell(i + 1).value);
     });
-    result.push(record);
+    result.push({ rowNumber, record });
   });
   assert(result.length, "Excel belum memiliki baris data.");
   return { header, result };
 }
 export async function importPeople(
   file: File,
-  state: State,
+  date: string,
 ): Promise<Person[]> {
   const { header, result } = await rows(file);
   for (const col of ["id", "nama", "tanggal_bergabung", "hadir"])
@@ -57,10 +57,10 @@ export async function importPeople(
       header.includes(col),
       `Kolom ${col} tidak ditemukan. Gunakan template peserta.`,
     );
-  const people = result.map((r, i) => {
+  const people = result.map(({ record: r, rowNumber }) => {
     assert(
       ["ya", "tidak"].includes(r.hadir.toLowerCase()),
-      `Baris ${i + 2}: hadir harus Ya atau Tidak.`,
+      `Baris ${rowNumber}: hadir harus Ya atau Tidak.`,
     );
     return {
       id: r.id,
@@ -69,13 +69,7 @@ export async function importPeople(
       present: r.hadir.toLowerCase() === "ya",
     };
   });
-  validatePeople(people, state.date);
-  const ids = new Set(state.people.map((p) => p.id));
-  for (const p of people)
-    assert(
-      !ids.has(p.id),
-      `ID ${p.id} sudah ada. Impor dibatalkan seluruhnya; edit peserta tersebut secara manual.`,
-    );
+  validatePeople(people, date);
   return people;
 }
 export async function importGifts(file: File): Promise<Gift[]> {
@@ -85,11 +79,11 @@ export async function importGifts(file: File): Promise<Gift[]> {
       header.includes(col),
       `Kolom ${col} tidak ditemukan. Gunakan template hadiah.`,
     );
-  const gifts = result.map((r, i) => {
+  const gifts = result.map(({ record: r, rowNumber }) => {
     const c = r.kategori.toLowerCase();
     assert(
       ["umum", "0", "3", "5", "≥3 tahun", "≥5 tahun"].includes(c),
-      `Baris ${i + 2}: kategori harus Umum, 3, atau 5.`,
+      `Baris ${rowNumber}: kategori harus Umum, 3, atau 5.`,
     );
     return {
       id: uid(),

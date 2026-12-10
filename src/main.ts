@@ -37,12 +37,14 @@ import {
   initialState,
   localDate,
   parseBackup,
+  planPeopleImport,
   preflight,
   remainingUnits,
   uid,
   yearsAt,
   type Action,
   type Gift,
+  type PeopleImportMode,
   type Person,
   type State,
 } from "./model";
@@ -252,7 +254,7 @@ async function commit(action: Action) {
   if (label) label.textContent = "Menyimpan…";
   try {
     state = await dispatch(state.revision, action);
-    if (action.type === "bulk-attendance" || action.type === "bulk-delete-people")
+    if (action.type === "bulk-attendance" || action.type === "bulk-delete-people" || action.type === "replace-people")
       selectedPeople.clear();
     render();
   } finally {
@@ -410,7 +412,7 @@ function peopleView() {
         `<div class="row-actions">${attendance}${btn(live ? "Koreksi" : "Edit", "edit-person", "", locked, id)}${otherAction}</div>`,
       ];
     });
-  return `<div class="toolbar"><label class="search">${icon("search")}<input id="people-search" aria-label="Cari nama atau ID karyawan" placeholder="Cari nama atau ID karyawan" value="${esc(search)}"></label><div class="actions">${btn("Template Excel", "template-people")}${btn("Impor Excel", "import-people", "", live)}${btn(icon("plus") + " Tambah peserta", "add-person", "primary", live)}</div></div>
+  return `<div class="toolbar"><label class="search">${icon("search")}<input id="people-search" aria-label="Cari nama atau ID karyawan" placeholder="Cari nama atau ID karyawan" value="${esc(search)}"></label><div class="actions">${btn("Template Excel", "template-people")}${btn("Impor Excel", "import-people", "", locked)}${btn(icon("plus") + " Tambah peserta", "add-person", "primary", live)}</div></div>
   <div class="people-filters" role="group" aria-label="Filter status peserta">${filters}</div>
   ${live ? `<div class="notice compact">${locked ? "Selesaikan putaran untuk mengubah status peserta." : "Koreksi peserta setelah acara dimulai memerlukan alasan."}</div>` : ""}
   <div class="toolbar people-selection" role="group" aria-label="Aksi massal peserta">
@@ -768,6 +770,68 @@ function selectFile(accept: string, action: (file: File) => Promise<void>) {
   };
   input.click();
 }
+async function previewPeopleImport(file: File) {
+  const source = state;
+  const live = source.status !== "setup";
+  assert(quiet(), "Selesaikan putaran berjalan sebelum mengimpor peserta.");
+  const people = await importPeople(file, source.date);
+  assert(
+    screen === "people" && state.revision === source.revision,
+    "Sesi berubah saat berkas diperiksa. Buka kembali impor.",
+  );
+  const modes = live
+    ? '<option value="upsert">Perbarui peserta terdaftar</option>'
+    : '<option value="add">Tambah baru saja</option><option value="upsert">Tambah &amp; perbarui</option><option value="replace">Ganti seluruh daftar</option>';
+  modal(
+    "Periksa impor Excel",
+    `<p>${esc(file.name)}</p>
+    ${field("Mode impor", `<select name="mode">${modes}</select>`)}
+    <div class="notice" role="status"></div>
+    <label class="checkbox" hidden><input type="checkbox" name="confirmReplace" disabled> Konfirmasi penggantian daftar peserta</label>
+    ${live ? reasonField() : ""}
+    ${modalActions("Simpan impor")}`,
+    async (form) => {
+      const mode = form.get("mode") as PeopleImportMode;
+      if (mode === "replace") {
+        assert(form.has("confirmReplace"), "Konfirmasi penggantian daftar peserta.");
+        await commit({ type: "replace-people", rows: people });
+        return;
+      }
+      const plan = planPeopleImport(source, people, mode);
+      if (plan.changes.length)
+        await commit({
+          type: "people",
+          rows: plan.changes,
+          reason: String(form.get("reason") ?? "").trim(),
+        });
+    },
+  );
+  const mode = dialog.querySelector<HTMLSelectElement>('[name="mode"]')!;
+  const summary = dialog.querySelector<HTMLElement>('[role="status"]')!;
+  const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  const confirmReplace = dialog.querySelector<HTMLInputElement>('[name="confirmReplace"]')!;
+  const updateSummary = () => {
+    const replacing = mode.value === "replace";
+    confirmReplace.closest("label")!.hidden = !replacing;
+    confirmReplace.disabled = !replacing;
+    try {
+      const plan = planPeopleImport(source, people, mode.value as PeopleImportMode);
+      summary.textContent = `${plan.added} baru · ${plan.updated} diperbarui · ${plan.skipped} dilewati`;
+      if (replacing) summary.textContent += ` · ${plan.removed} akan dihapus`;
+      if (plan.protectedAttendance) summary.textContent += ". Status hadir pemenang dipertahankan.";
+      submit.disabled = replacing ? !confirmReplace.checked : !plan.changes.length;
+    } catch (e) {
+      summary.textContent = (e as Error).message;
+      submit.disabled = true;
+    }
+  };
+  mode.addEventListener("change", () => {
+    confirmReplace.checked = false;
+    updateSummary();
+  });
+  confirmReplace.addEventListener("change", updateSummary);
+  updateSummary();
+}
 function startDialog() {
   const check = preflight(state);
   modal(
@@ -962,36 +1026,26 @@ app.addEventListener("click", (event) => {
     );
     return;
   }
-  if (action === "import-people" || action === "import-gifts") {
+  if (action === "import-people") {
+    selectFile(".xlsx", previewPeopleImport);
+    return;
+  }
+  if (action === "import-gifts") {
     selectFile(".xlsx", async (file) => {
-      const people =
-          action === "import-people"
-            ? await importPeople(file, state)
-            : undefined,
-        gifts = action === "import-gifts" ? await importGifts(file) : undefined;
-      if (gifts)
-        assert(
-          settingsUnlocked && screen === "settings",
-          "Buka pengaturan kembali untuk melanjutkan impor.",
-        );
+      const gifts = await importGifts(file);
+      assert(
+        settingsUnlocked && screen === "settings",
+        "Buka pengaturan kembali untuk melanjutkan impor.",
+      );
       modal(
         "Periksa impor Excel",
-        `<p>${esc(file.name)}</p><div class="notice">${people ? `${people.length} peserta; ${people.filter((p) => p.present).length} berstatus hadir.` : `${gifts!.length} jenis hadiah; ${gifts!.reduce((n, g) => n + g.quantity, 0)} unit.`}</div><p>Seluruh data sudah diperiksa. Data akan ditambahkan ke daftar yang ada.</p>${modalActions("Tambahkan data")}`,
+        `<p>${esc(file.name)}</p><div class="notice">${gifts.length} jenis hadiah; ${gifts.reduce((n, g) => n + g.quantity, 0)} unit.</div><p>Seluruh data sudah diperiksa. Data akan ditambahkan ke daftar yang ada.</p>${modalActions("Tambahkan data")}`,
         async () => {
-          if (people) {
-            const existing = new Set(state.people.map((p) => p.id));
-            assert(
-              !people.some((p) => existing.has(p.id)),
-              "Daftar berubah dan ada ID yang sudah terdaftar. Impor ulang berkas.",
-            );
-            await commit({ type: "people", rows: people });
-          } else {
-            assert(
-              settingsUnlocked && screen === "settings",
-              "Pengaturan sudah dikunci.",
-            );
-            await commit({ type: "gifts", rows: gifts! });
-          }
+          assert(
+            settingsUnlocked && screen === "settings",
+            "Pengaturan sudah dikunci.",
+          );
+          await commit({ type: "gifts", rows: gifts });
         },
       );
     });
