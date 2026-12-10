@@ -4,8 +4,8 @@ import {
   applyAction,
   canToggleRecap,
   defaultBranding,
+  drawableGiftUnits,
   initialState,
-  remainingUnits,
   uid,
   type Action,
   type State,
@@ -47,7 +47,7 @@ export function publicState(s: State): PublicState {
     giftWheel = r.phase === "idle" || r.phase === "gift-spinning";
   const people = activePeople(s);
   const entries = giftWheel
-    ? [...new Map(remainingUnits(s).map(({ id, name }) => [id, name]))]
+    ? [...new Map(drawableGiftUnits(s).map(({ id, name }) => [id, name]))]
         .map(([id, label]) => ({ id, label }))
     : people.map((p) => ({ id: p.id, label: p.name }));
   return {

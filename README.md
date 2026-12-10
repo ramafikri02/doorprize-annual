@@ -17,7 +17,7 @@ Buka alamat Local yang dicetak Vite. Klik **Buka layar proyektor** untuk membuka
 
 1. Isi nama acara, tanggal acuan masa kerja, dan durasi spin di **Persiapan**; simpan pengaturan.
 2. Tambahkan **Peserta** secara manual atau impor `.xlsx`. Gunakan template yang tersedia. Kolom: `id`, `nama`, `tanggal_bergabung`, `hadir`. Tanggal menggunakan `YYYY-MM-DD` atau sel tanggal Excel; kehadiran `Ya`/`Tidak`. ID wajib unik dan disimpan sebagai teks bila memiliki nol di depan.
-3. Tambahkan **Hadiah** secara manual (default Umum), lalu atur kategorinya lewat **Pengaturan**. Impor dan template Excel hadiah juga tersedia di Pengaturan; kolomnya `nama`, `jumlah`, `kategori` (Umum, 3, atau 5). Input foto hadiah sudah dihapus.
+3. Tambahkan **Hadiah** secara manual (default Umum), lalu atur kategori dan tanda **Hadiah utama** lewat **Pengaturan**. Impor dan template Excel hadiah menyediakan kolom `nama`, `jumlah`, `kategori` (Umum, 3, atau 5), dan `utama` (opsional, isi `Ya`, `Tidak`, atau kosong).
 4. Periksa kesiapan, unduh cadangan, lalu klik **Mulai acara & kunci data**.
 5. Jalankan **Spin hadiah → Spin nama → Konfirmasi pemenang → Putaran berikutnya**.
 6. Untuk kandidat yang tidak merespons, mulai timer 60 detik, lakukan tiga panggilan, lalu pilih **Tidak hadir, undi ulang**. Panitia memutuskan pembatalannya; timer tidak melakukan pembatalan otomatis.
@@ -25,7 +25,8 @@ Buka alamat Local yang dicetak Vite. Klik **Buka layar proyektor** untuk membuka
 
 ## Aturan yang diterapkan
 
-- Wheel hadiah menampilkan satu potongan berukuran sama untuk setiap jenis dengan stok tersisa. Peluang mengikuti jumlah unit tersisa. Dengan lima unit, satu jenis punya peluang lima kali jenis yang tinggal satu unit. Semua kategori diacak bersama.
+- Wheel hadiah menampilkan satu potongan berukuran sama untuk setiap jenis yang bisa diundi. Peluang mengikuti jumlah unit tersisa. Dengan lima unit, satu jenis di wheel punya peluang lima kali jenis yang tinggal satu unit.
+- Hadiah utama baru masuk undian setelah seluruh unit hadiah lain habis. Jika ada beberapa jenis hadiah utama, pemilihan tetap acak seragam per unit. Tanda hadiah utama hanya terlihat oleh panitia, dan **Kesiapan acara** memberi peringatan jika peserta aktif bisa habis sebelum semua hadiah utama dibagikan.
 - Kategori umum, minimal 3 tahun, dan minimal 5 tahun dihitung tepat pada tanggal acara. Tepat di hari ulang tahun kerja sudah memenuhi syarat. Untuk tanggal bergabung 29 Februari, pada tahun nonkabisat ulang tahun kerja dihitung 1 Maret.
 - Peserta yang hadir, belum dinonaktifkan, dan belum memiliki kemenangan sah dapat mengikuti undian. Senior juga ikut kategori yang lebih rendah.
 - Nama yang terpilih dipilih secara acak seragam di antara peserta yang memenuhi syarat. Jika kelompok kosong, unit hadiah langsung berlaku umum.

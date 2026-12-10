@@ -81,9 +81,14 @@ export async function importGifts(file: File): Promise<Gift[]> {
     );
   const gifts = result.map(({ record: r, rowNumber }) => {
     const c = r.kategori.toLowerCase();
+    const grandPrize = r.utama?.toLowerCase() ?? "";
     assert(
       ["umum", "0", "3", "5", "≥3 tahun", "≥5 tahun"].includes(c),
       `Baris ${rowNumber}: kategori harus Umum, 3, atau 5.`,
+    );
+    assert(
+      ["", "ya", "tidak"].includes(grandPrize),
+      `Baris ${rowNumber}: utama harus Ya, Tidak, atau kosong.`,
     );
     return {
       id: uid(),
@@ -94,6 +99,7 @@ export async function importGifts(file: File): Promise<Gift[]> {
         : c.includes("5")
           ? 5
           : 0) as Gift["minYears"],
+      ...(grandPrize === "ya" ? { grandPrize: true } : {}),
     };
   });
   validateGifts(gifts);
@@ -114,12 +120,12 @@ export async function template(kind: "people" | "gifts") {
   const headers =
     kind === "people"
       ? ["id", "nama", "tanggal_bergabung", "hadir"]
-      : ["nama", "jumlah", "kategori"];
+      : ["nama", "jumlah", "kategori", "utama"];
   sheet.addRow(headers);
   sheet.addRow(
     kind === "people"
       ? ["EMP-001", "Nama Karyawan", "2020-01-15", "Ya"]
-      : ["Rice cooker", 2, "Umum"],
+      : ["Rice cooker", 2, "Umum", "Tidak"],
   );
   sheet.getRow(1).font = { bold: true };
   sheet.columns.forEach((c) => {

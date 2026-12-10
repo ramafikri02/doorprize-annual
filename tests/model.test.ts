@@ -78,6 +78,73 @@ test("all gift units participate equally; repeated gifts remain distinct", () =>
   for (let i = 0; i < units.length; i++)
     assert.equal(selectGift(s, i).round.unit?.unitId, units[i].unitId);
 });
+test("grand prizes wait for all regular units, then keep per-unit odds and tenure fallback", () => {
+  const setup = fixture();
+  setup.people = setup.people.filter(({ id }) => ["A", "D", "E"].includes(id));
+  setup.gifts = [
+    { id: "grand", name: "TV", quantity: 2, minYears: 5, grandPrize: true },
+    { id: "regular", name: "Rice cooker", quantity: 1, minYears: 3 },
+    { id: "voucher", name: "Voucher", quantity: 1, minYears: 0, grandPrize: true },
+  ];
+  const live = act(setup, { type: "start" });
+  const early = applyAction(live, { type: "spin-gift" }, now, (choices) => {
+    assert.equal(choices, 1);
+    return 0;
+  });
+  assert.equal(early.round.unit?.unitId, "regular:1");
+  for (const state of [live, early])
+    assert.deepEqual(publicState(state).entries, [{ id: "0", label: "Rice cooker" }]);
+
+  const ready = act(early, { type: "settle" });
+  assert.equal(eligibility(ready, ready.round.unit!).effectiveMin, 3);
+  const confirmed = act(candidate(ready), { type: "confirm" });
+  assert.equal(confirmed.awards[0].personId, "A");
+  const finale = act(confirmed, { type: "next" });
+  const labels = ["TV", "Voucher"];
+  assert.deepEqual(publicState(finale).entries.map(({ label }) => label), labels);
+  for (const [index, unitId] of ["grand:1", "grand:2", "voucher:1"].entries()) {
+    const spinning = applyAction(finale, { type: "spin-gift" }, now, (choices) => {
+      assert.equal(choices, 3);
+      return index;
+    });
+    assert.equal(spinning.round.unit?.unitId, unitId);
+    const projected = publicState(spinning);
+    assert.equal(projected.entries.find(({ id }) => id === projected.targetId)?.label, labels[index < 2 ? 0 : 1]);
+    assert.ok(!JSON.stringify(projected).includes('"grandPrize"'));
+  }
+  const grand = selectGift(finale, 1);
+  assert.ok(eligibility(grand, grand.round.unit!).fallback);
+  assert.equal(candidate(grand, 1).round.personId, "E");
+  assert.equal(parseBackup(JSON.stringify(grand)).round.unit?.grandPrize, true);
+});
+test("readiness warns how many grand prizes could remain and the warning clears with enough participants", () => {
+  const setup = fixture();
+  setup.gifts[0].quantity = 4;
+  setup.gifts[1].grandPrize = true;
+  assert.match(preflight(setup).stockWarning ?? "", /2 unit hadiah utama bisa tidak terbagi/);
+  setup.gifts[0].quantity = 2;
+  assert.equal(preflight(setup).stockWarning, undefined);
+});
+test("live grand prize corrections require a reason, affect the next draw, and preserve the confirmed prize", () => {
+  const live = start();
+  const gift = { ...live.gifts[0], grandPrize: true };
+  const correction = { type: "gift", gift, reason: "Simpan untuk undian akhir" } as const;
+  assert.throws(() => act(live, { type: "gift", gift }), /alasan/);
+  const waiting = candidate(selectGift(live));
+  assert.throws(() => act(waiting, correction), /Selesaikan putaran/);
+  const confirmed = act(waiting, { type: "confirm" });
+  const edited = act(confirmed, correction);
+  assert.match(edited.audit.at(-1)!.detail, /→ .*utama/);
+  assert.equal(edited.audit.at(-1)?.reason, correction.reason);
+  assert.deepEqual(edited.awards, confirmed.awards);
+  assert.equal(edited.round.unit?.grandPrize, undefined);
+  assert.equal(parseBackup(JSON.stringify(edited)).gifts[0].grandPrize, true);
+
+  const editedBeforeSpin = act(live, correction);
+  assert.equal(selectGift(editedBeforeSpin).round.unit?.id, "senior");
+  const unmarked = act(editedBeforeSpin, { ...correction, gift: { ...gift, grandPrize: false } });
+  assert.equal(selectGift(unmarked).round.unit?.id, gift.id);
+});
 test("five units give one gift type five chances while its wheel still has one slice", () => {
   const setup = fixture();
   setup.gifts[1].quantity = 5;

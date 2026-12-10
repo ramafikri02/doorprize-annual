@@ -12,6 +12,7 @@ export type Gift = {
   name: string;
   quantity: number;
   minYears: Category;
+  grandPrize?: boolean;
   /** Legacy backups may still contain a photo; it is never displayed. */
   photo?: string;
 };
@@ -224,6 +225,11 @@ export function remainingUnits(s: State): Unit[] {
     )
     .filter((u) => !used.has(u.unitId));
 }
+export function drawableGiftUnits(s: State): Unit[] {
+  const remaining = remainingUnits(s);
+  const regular = remaining.filter((unit) => !unit.grandPrize);
+  return regular.length ? regular : remaining;
+}
 export function eligibility(s: State, unit: Unit) {
   const active = activePeople(s);
   const eligible = active.filter(
@@ -317,6 +323,10 @@ export function validateGifts(rows: Gift[]) {
       [0, 3, 5].includes(g.minYears),
       "Kategori harus Umum, ≥3 tahun, atau ≥5 tahun.",
     );
+    assert(
+      g.grandPrize === undefined || typeof g.grandPrize === "boolean",
+      "Tanda hadiah utama harus Ya atau Tidak.",
+    );
   }
   assert(
     rows.reduce((n, g) => n + g.quantity, 0) <= 10000,
@@ -350,11 +360,16 @@ export function preflight(s: State) {
         `${count} unit kategori ≥${min} tahun, ${n} peserta memenuhi syarat. Sisa unit berlaku umum saat kelompok kosong.`,
       );
   }
-  if (units.length > people.length && people.length)
-    warnings.push(
-      "Jumlah hadiah melebihi peserta. Undian berhenti ketika peserta habis.",
-    );
-  return { errors, warnings };
+  const surplus = units.length - people.length;
+  const grandPrizesLeft = units.filter((unit) => unit.grandPrize).length;
+  const grandPrizesAtRisk = Math.min(surplus, grandPrizesLeft);
+  let stockWarning: string | undefined;
+  if (grandPrizesAtRisk > 0)
+    stockWarning = `Jumlah hadiah melebihi peserta aktif. ${grandPrizesAtRisk} unit hadiah utama bisa tidak terbagi.`;
+  else if (surplus > 0 && people.length)
+    stockWarning = "Jumlah hadiah melebihi peserta. Undian berhenti ketika peserta habis.";
+  if (stockWarning) warnings.push(stockWarning);
+  return { errors, warnings, stockWarning };
 }
 /** Rejection sampling avoids modulo bias. Called only inside a serialized state transaction. */
 export function secureIndex(length: number): number {
@@ -495,7 +510,7 @@ export function applyAction(
           !previous || gift.quantity >= previous.quantity,
           "Jumlah unit tidak dapat dikurangi setelah acara dimulai.",
         );
-        const describe = (g: Gift) => `${g.name} (${category(g.minYears)}, ${g.quantity} unit)`;
+        const describe = (g: Gift) => `${g.name} (${category(g.minYears)}, ${g.quantity} unit${g.grandPrize ? ", utama" : ""})`;
         if (previous) {
           log(
             gift.quantity > previous.quantity ? "Stok hadiah ditambah" : "Koreksi hadiah",
@@ -547,7 +562,7 @@ export function applyAction(
       live();
       assert(s.round.phase === "idle", "Putaran sebelumnya belum selesai.");
       assert(activePeople(s).length, "Peserta aktif sudah habis.");
-      const unit = choose(remainingUnits(s));
+      const unit = choose(drawableGiftUnits(s));
       s.round = {
         id: uid(),
         phase: "gift-spinning",
@@ -950,10 +965,12 @@ export function parseBackup(text: string): State {
     );
     if (!confirmed) {
       assert(
-        gift.name === u.name && gift.minYears === u.minYears && gift.photo === u.photo,
+        gift.name === u.name && gift.minYears === u.minYears &&
+          !!gift.grandPrize === !!u.grandPrize && gift.photo === u.photo,
         "Hadiah putaran tidak cocok dengan stok.",
       );
       assert(!seenUnits.has(u.unitId), "Hadiah putaran sudah dimenangkan.");
+      assert(drawableGiftUnits(s).some(({ unitId }) => unitId === u.unitId), "Hadiah belum masuk giliran undian.");
     }
   }
   if (["name-spinning", "candidate", "confirmed"].includes(s.round.phase)) {

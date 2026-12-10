@@ -220,28 +220,30 @@ test("Excel gift import and template remain available in settings", async ({ pag
     .getByRole("dialog")
     .getByRole("button", { name: "Buka pengaturan", exact: true })
     .click();
-  const giftFile = await workbook(
-    ["nama", "jumlah", "kategori"],
-    [
-      ["Rice cooker", 2, "Umum"],
-      ["TV", 3, 5],
-    ],
-  );
-  const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Impor Excel", exact: true }).click();
-  await (
-    await chooser
-  ).setFiles({
-    name: "hadiah.xlsx",
-    mimeType:
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    buffer: giftFile,
-  });
+  const upload = async (headers: string[], rows: (string | number)[][]) => {
+    const buffer = await workbook(headers, rows);
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Impor Excel", exact: true }).click();
+    await (await chooser).setFiles({
+      name: "hadiah.xlsx",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      buffer,
+    });
+  };
+  const headers = ["nama", "jumlah", "kategori"];
+  await upload(headers, [["Rice cooker", 2, "Umum"], ["TV", 3, 5]]);
   await expect(page.getByRole("dialog")).toContainText(
     "2 jenis hadiah; 5 unit",
   );
   await page.getByRole("button", { name: "Tambahkan data" }).click();
   await expect(page.locator(".category-settings tbody tr")).toHaveCount(2);
+  await expect(page.getByRole("row", { name: /Rice cooker/ }).getByRole("cell", { name: "Tidak" })).toBeVisible();
+  await upload([...headers, "utama"], [["Laptop", 1, 5, " Ya "], ["Voucher", 1, "Umum", ""]]);
+  await page.getByRole("button", { name: "Tambahkan data" }).click();
+  await expect(page.getByRole("row", { name: /Laptop/ }).getByRole("cell", { name: "Ya" })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Voucher/ }).getByRole("cell", { name: "Tidak" })).toBeVisible();
+  await upload([...headers, "utama"], [["Koper", 1, "Umum", "Kadang"]]);
+  await expect(page.getByRole("alert")).toContainText("utama harus Ya, Tidak, atau kosong");
   const download = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Template Excel", exact: true })
@@ -254,5 +256,6 @@ test("Excel gift import and template remain available in settings", async ({ pag
     "nama",
     "jumlah",
     "kategori",
+    "utama",
   ]);
 });

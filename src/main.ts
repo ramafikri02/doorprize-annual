@@ -341,10 +341,14 @@ function quiet() {
   return ["idle", "confirmed"].includes(state.round.phase);
 }
 
+function stockWarningHTML(warning?: string) {
+  return warning ? `<div class="notice amber">${esc(warning)}</div>` : "";
+}
+
 function setupView() {
   const check = preflight(state),
     live = state.status !== "setup";
-  return `<div class="setup-grid"><section class="panel"><div class="section-head"><h3>Pengaturan acara</h3><span class="badge">${live ? "Dikunci" : "Persiapan"}</span></div><form id="settings-form">${field("Nama acara", `<input name="title" required maxlength="100" value="${esc(state.title)}" ${live ? "disabled" : ""}>`)}<div class="field-row">${field("Tanggal acara", `<input name="date" type="date" required value="${esc(state.date)}" ${live ? "disabled" : ""}>`)}${field("Durasi setiap spin", `<select name="duration" ${live ? "disabled" : ""}>${[3, 5, 8, 10].map((n) => `<option value="${n}" ${state.duration === n ? "selected" : ""}>${n} detik</option>`).join("")}</select>`)}</div>${live ? btn("Koreksi pengaturan", "edit-settings", "", !quiet()) : '<button class="primary" type="submit">Simpan pengaturan</button>'}</form></section><section class="panel"><h3>Kesiapan acara</h3><div class="check-row">${icon(state.people.length ? "check-circle-2" : "circle")}<span>${state.people.length} peserta terdaftar<small>${activePeople(state).length} hadir dan belum menang</small></span>${btn("Kelola", "go-people", "text-button")}</div><div class="check-row">${icon(state.gifts.length ? "check-circle-2" : "circle")}<span>${state.gifts.length} jenis hadiah<small>${remainingUnits(state).length} unit tersedia</small></span>${btn("Kelola", "go-gifts", "text-button")}</div><div class="check-row">${icon("monitor")}<span>Layar proyektor<small>Mode Extend atau Duplicate. Di layar proyektor, klik layar atau tekan Spasi untuk spin.</small></span>${btn("Buka", "projector", "text-button")}</div>${check.errors.map((e) => `<div class="notice">${esc(e)}</div>`).join("")}${live ? btn("Ke ruang undian", "go-draw", "primary block") : btn(icon("play") + " Mulai acara & kunci data", "start", "primary block", !!check.errors.length)}</section></div><section class="panel storage-note"><div>${icon("hard-drive")}<strong>Tersimpan di browser laptop ini</strong><p>Gunakan browser dan profil yang sama untuk panel panitia dan proyektor. Unduh cadangan sebelum acara dan setelah perubahan penting.</p></div>${btn("Cadangan & pemulihan", "go-backup")}${!state.people.length && !state.gifts.length && !live ? btn("Isi data contoh", "sample") : ""}</section>`;
+  return `<div class="setup-grid"><section class="panel"><div class="section-head"><h3>Pengaturan acara</h3><span class="badge">${live ? "Dikunci" : "Persiapan"}</span></div><form id="settings-form">${field("Nama acara", `<input name="title" required maxlength="100" value="${esc(state.title)}" ${live ? "disabled" : ""}>`)}<div class="field-row">${field("Tanggal acara", `<input name="date" type="date" required value="${esc(state.date)}" ${live ? "disabled" : ""}>`)}${field("Durasi setiap spin", `<select name="duration" ${live ? "disabled" : ""}>${[3, 5, 8, 10].map((n) => `<option value="${n}" ${state.duration === n ? "selected" : ""}>${n} detik</option>`).join("")}</select>`)}</div>${live ? btn("Koreksi pengaturan", "edit-settings", "", !quiet()) : '<button class="primary" type="submit">Simpan pengaturan</button>'}</form></section><section class="panel"><h3>Kesiapan acara</h3><div class="check-row">${icon(state.people.length ? "check-circle-2" : "circle")}<span>${state.people.length} peserta terdaftar<small>${activePeople(state).length} hadir dan belum menang</small></span>${btn("Kelola", "go-people", "text-button")}</div><div class="check-row">${icon(state.gifts.length ? "check-circle-2" : "circle")}<span>${state.gifts.length} jenis hadiah<small>${remainingUnits(state).length} unit tersedia</small></span>${btn("Kelola", "go-gifts", "text-button")}</div><div class="check-row">${icon("monitor")}<span>Layar proyektor<small>Mode Extend atau Duplicate. Di layar proyektor, klik layar atau tekan Spasi untuk spin.</small></span>${btn("Buka", "projector", "text-button")}</div>${check.errors.map((e) => `<div class="notice">${esc(e)}</div>`).join("")}${stockWarningHTML(check.stockWarning)}${live ? btn("Ke ruang undian", "go-draw", "primary block") : btn(icon("play") + " Mulai acara & kunci data", "start", "primary block", !!check.errors.length)}</section></div><section class="panel storage-note"><div>${icon("hard-drive")}<strong>Tersimpan di browser laptop ini</strong><p>Gunakan browser dan profil yang sama untuk panel panitia dan proyektor. Unduh cadangan sebelum acara dan setelah perubahan penting.</p></div>${btn("Cadangan & pemulihan", "go-backup")}${!state.people.length && !state.gifts.length && !live ? btn("Isi data contoh", "sample") : ""}</section>`;
 }
 function drawView() {
   if (state.status === "setup")
@@ -557,15 +561,16 @@ function settingsView() {
     <form id="branding-form">${field("Tampilan simbol", `<select name="mode"><option value="text" ${brand.mode === "text" ? "selected" : ""}>Teks</option><option value="logo" ${brand.mode === "logo" ? "selected" : ""}>Logo gambar</option></select>`)}
     ${field("Teks simbol", `<input name="text" required maxlength="16" value="${esc(brand.text)}">`)}<div class="field-row">${field("Nama identitas", `<input name="name" required maxlength="40" value="${esc(brand.name)}">`)}${field("Subjudul", `<input name="subtitle" maxlength="60" value="${esc(brand.subtitle)}">`)}</div>
     <div id="logo-upload" ${brand.mode === "logo" ? "" : "hidden"}>${field("Logo · PNG, JPEG, WebP, maksimal 280 KB", '<input name="logo" type="file" accept="image/png,image/jpeg,image/webp">')}<p class="muted">Logo yang sudah disimpan tetap tersedia saat berganti ke mode teks.</p></div><button class="primary" type="submit">Simpan identitas</button></form></section>
-    <section class="panel category-settings"><div class="section-head"><h3>Kategori hadiah</h3><div class="actions">${btn("Template Excel", "template-gifts")}${btn("Impor Excel", "import-gifts", "", live)}</div></div><p>Umum, masa kerja ≥3 tahun, atau ≥5 tahun. Jika kelompok sudah kosong, hadiah otomatis berlaku umum. Perubahan saat acara berlangsung hanya berlaku untuk putaran berikutnya.</p>
+    <section class="panel category-settings"><div class="section-head"><h3>Kategori dan urutan hadiah</h3><div class="actions">${btn("Template Excel", "template-gifts")}${btn("Impor Excel", "import-gifts", "", live)}</div></div><p>Umum, masa kerja ≥3 tahun, atau ≥5 tahun. Jika kelompok sudah kosong, hadiah otomatis berlaku umum. Hadiah utama diundi setelah hadiah lain habis. Perubahan saat acara berlangsung berlaku untuk putaran berikutnya.</p>
     ${checks.warnings.map((w) => `<div class="notice amber">${esc(w)}</div>`).join("")}
     ${table(
-      ["Hadiah", "Kategori", "Unit tersisa", "Tindakan"],
+      ["Hadiah", "Kategori", "Hadiah utama", "Unit tersisa", "Tindakan"],
       state.gifts.map((g) => [
         esc(g.name),
         category(g.minYears),
+        g.grandPrize ? "Ya" : "Tidak",
         String(remainingUnits(state).filter((u) => u.id === g.id).length),
-        btn("Atur kategori", "edit-category", "", live && !quiet(), g.id),
+        btn("Atur hadiah", "edit-gift-settings", "", live && !quiet(), g.id),
       ]),
       "Tambahkan hadiah terlebih dahulu.",
     )}</section>
@@ -615,13 +620,13 @@ function bindPrivateSettings() {
     });
   };
 }
-function editCategory(id: string) {
+function editGiftSettings(id: string) {
   const gift = state.gifts.find((g) => g.id === id);
   if (!gift) return;
   const live = state.status !== "setup";
   modal(
-    "Atur kategori hadiah",
-    `<p><strong>${esc(gift.name)}</strong></p>${field("Kategori", `<select name="minYears">${[0, 3, 5].map((n) => `<option value="${n}" ${gift.minYears === n ? "selected" : ""}>${category(n as Gift["minYears"])}</option>`).join("")}</select>`)}${live ? reasonField() : ""}${modalActions()}`,
+    "Atur hadiah",
+    `<p><strong>${esc(gift.name)}</strong></p>${field("Kategori", `<select name="minYears">${[0, 3, 5].map((n) => `<option value="${n}" ${gift.minYears === n ? "selected" : ""}>${category(n as Gift["minYears"])}</option>`).join("")}</select>`)}<label class="checkbox"><input name="grandPrize" type="checkbox" ${gift.grandPrize ? "checked" : ""}> Hadiah utama</label>${live ? reasonField() : ""}${modalActions()}`,
     async (f) => {
       assert(
         settingsUnlocked && screen === "settings",
@@ -632,6 +637,7 @@ function editCategory(id: string) {
         gift: {
           ...gift,
           minYears: Number(f.get("minYears")) as Gift["minYears"],
+          grandPrize: f.has("grandPrize"),
         },
         reason: String(f.get("reason") ?? ""),
       });
@@ -904,7 +910,7 @@ function startDialog() {
   const check = preflight(state);
   modal(
     "Mulai acara?",
-    `<p>Daftar peserta, hadiah, dan tanggal acuan akan dikunci.</p><div class="notice">${activePeople(state).length} peserta aktif · ${remainingUnits(state).length} unit hadiah<br>Tanggal acuan: ${esc(state.date)}</div><div class="backup-status" data-automatic-backup="start"></div>${modalActions("Mulai & kunci data")}`,
+    `<p>Daftar peserta, hadiah, dan tanggal acuan akan dikunci.</p><div class="notice">${activePeople(state).length} peserta aktif · ${remainingUnits(state).length} unit hadiah<br>Tanggal acuan: ${esc(state.date)}</div>${stockWarningHTML(check.stockWarning)}<div class="backup-status" data-automatic-backup="start"></div>${modalActions("Mulai & kunci data")}`,
     async () => {
       await commit({ type: "start" });
       navigate("draw");
@@ -963,8 +969,8 @@ app.addEventListener("click", (event) => {
     navigate(state.status === "setup" ? "setup" : "draw");
     return;
   }
-  if (action === "edit-category") {
-    if (settingsUnlocked && screen === "settings") editCategory(id!);
+  if (action === "edit-gift-settings") {
+    if (settingsUnlocked && screen === "settings") editGiftSettings(id!);
     return;
   }
   if (action === "reset-draw") {

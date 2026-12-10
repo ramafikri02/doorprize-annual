@@ -89,7 +89,7 @@ try {
   await page
     .locator(".category-settings tbody tr")
     .first()
-    .getByRole("button", { name: "Atur kategori" })
+    .getByRole("button", { name: "Atur hadiah" })
     .click();
   await page.getByLabel("Kategori", { exact: true }).selectOption("5");
   await page
