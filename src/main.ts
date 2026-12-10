@@ -36,9 +36,11 @@ import {
   canToggleRecap,
   category,
   defaultBranding,
+  hasAttendanceException,
   initialState,
   localDate,
   parseBackup,
+  pickupEvents,
   planPeopleImport,
   preflight,
   remainingUnits,
@@ -146,6 +148,7 @@ const selectedPeople = new Set<string>();
 let search = "",
   peoplePage = 0,
   historyPage = 0;
+let unclaimedOnly = false;
 const dialog = document.createElement("dialog");
 dialog.className = "modal";
 document.body.append(dialog);
@@ -498,19 +501,27 @@ function historyView(privateDetails = false) {
   const logs = [...state.audit].reverse(),
     pages = Math.max(1, Math.ceil(logs.length / 50));
   historyPage = Math.min(historyPage, pages - 1);
-  return `<div class="toolbar"><p>${activeAwards(state).length} kemenangan sah · ${state.audit.length} catatan aktivitas</p>${btn(icon("download") + " Ekspor hasil Excel", "export-results", "", !state.audit.length)}</div><h3 class="table-title">Pemenang</h3>${table(
-    ["Pemenang", "Hadiah", "Status", "Tindakan"],
-    [...state.awards]
+  const validAwards = activeAwards(state);
+  const unclaimed = validAwards.filter((a) => !a.pickedUpAt);
+  const shownAwards = unclaimedOnly ? unclaimed : state.awards;
+  const hasExportData = state.audit.length || state.awards.length ||
+    state.people.some(hasAttendanceException);
+  return `<div class="toolbar"><p>${validAwards.length} kemenangan sah · ${state.audit.length} catatan aktivitas</p>${btn(icon("download") + " Ekspor hasil Excel", "export-results", "", !hasExportData)}</div><h3 class="table-title">Pemenang</h3><div class="toolbar"><p>${validAwards.length - unclaimed.length} sudah diambil · ${unclaimed.length} belum diambil</p><button type="button" data-action="filter-unclaimed" aria-pressed="${unclaimedOnly}" class="${unclaimedOnly ? "primary" : ""}">Hanya belum diambil</button></div>${table(
+    ["Pemenang", "Hadiah", "Status", "Pengambilan", "Tindakan"],
+    [...shownAwards]
       .reverse()
       .map((a) => [
         esc(a.personName) + `<small>${esc(a.personId)} · ${time(a.at)}</small>`,
         esc(a.giftName),
         `<span class="badge ${a.voidedAt ? "" : "green"}">${a.voidedAt ? "Dibatalkan" : "Sah"}</span>${a.voidReason ? `<small>${esc(a.voidReason)}</small>` : ""}`,
+        a.voidedAt ? "—" : a.pickedUpAt
+          ? `Sudah diambil<small><time datetime="${esc(a.pickedUpAt)}">${time(a.pickedUpAt)} WIB</time></small>${btn("Batalkan pengambilan", "undo-pickup", "", !quiet(), a.id)}`
+          : btn("Sudah diambil", "pickup", "", false, a.id),
         !a.voidedAt
           ? btn("Batalkan kemenangan", "void", "danger", !quiet(), a.id)
           : "—",
       ]),
-    "Belum ada kemenangan",
+    unclaimedOnly ? "Tidak ada hadiah yang belum diambil" : "Belum ada kemenangan",
   )}<h3 class="table-title section-title">Catatan aktivitas</h3>${table(
     privateDetails
       ? ["Waktu · WIB", "Kejadian", "Keterangan"]
@@ -519,7 +530,9 @@ function historyView(privateDetails = false) {
       .slice(historyPage * 50, historyPage * 50 + 50)
       .map((a) => [
         time(a.at),
-        esc(a.type),
+        esc(a.type) + (!privateDetails &&
+          (a.type === pickupEvents.recorded || a.type === pickupEvents.undone)
+          ? `<small>${esc(a.detail)}</small>` : ""),
         ...(privateDetails
           ? [
               esc(a.detail) +
@@ -1244,7 +1257,31 @@ app.addEventListener("click", (event) => {
     render();
     return;
   }
+  if (action === "filter-unclaimed") {
+    unclaimedOnly = !unclaimedOnly;
+    render();
+    app.querySelector<HTMLButtonElement>('[data-action="filter-unclaimed"]')?.focus();
+    return;
+  }
+  if (action === "undo-pickup" && id) {
+    const award = state.awards.find((a) => a.id === id);
+    if (!award) return;
+    modal(
+      "Batalkan pengambilan hadiah?",
+      `<p>${esc(award.personName)} — ${esc(award.giftName)}</p>${reasonField()}${modalActions("Batalkan pengambilan")}`,
+      async (form) => commit({ type: "undo-pickup", id, reason: String(form.get("reason")) }),
+    );
+    return;
+  }
   void safe(async () => {
+    if (action === "pickup" && id) {
+      await commit({ type: "pickup", id });
+      const selector = unclaimedOnly || !quiet()
+        ? '[data-action="filter-unclaimed"]'
+        : `[data-action="undo-pickup"][data-id="${CSS.escape(id)}"]`;
+      app.querySelector<HTMLButtonElement>(selector)?.focus();
+      return;
+    }
     if (
       [
         "spin-gift",

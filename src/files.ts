@@ -1,5 +1,7 @@
 import {
+  activeAwards,
   assert,
+  hasAttendanceException,
   uid,
   validatePeople,
   validateGifts,
@@ -138,6 +140,43 @@ export async function template(kind: "people" | "gifts") {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   );
 }
+function legacyAbsenceReasons(state: State) {
+  const knownIds = new Set(state.people.map((person) => person.id));
+  const reasons = new Map<string, string>();
+  // Older versions recorded attendance corrections only in the audit text.
+  for (const entry of state.audit) {
+    if (!entry.reason) continue;
+    if (entry.type === "Perubahan kehadiran") {
+      const participant = entry.detail.match(/^(.*)\): Hadir → Tidak hadir$/s)?.[1];
+      if (!participant) continue;
+      const ids = [...participant.matchAll(/ \(/g)]
+        .map(({ index }) => participant.slice(index + 2))
+        .filter((id) => knownIds.has(id));
+      if (ids.length === 1) reasons.set(ids[0], entry.reason);
+    } else if (entry.type === "Perubahan kehadiran massal") {
+      const change = entry.detail.match(/^(\d+) peserta ditandai tidak hadir\. ID: (.*)\.$/s);
+      if (!change) continue;
+      const count = Number(change[1]);
+      const list = change[2];
+      let ids = count === 1 ? [list] : list.split(", ");
+      if (ids.length !== count) {
+        // IDs may contain the separator. Match whole IDs in the original participant order.
+        const delimited = `, ${list}, `;
+        ids = [...knownIds].filter((id) => delimited.includes(`, ${id}, `));
+      }
+      if (ids.length === count && ids.join(", ") === list && ids.every((id) => knownIds.has(id))) {
+        for (const id of ids) reasons.set(id, entry.reason);
+      }
+    } else if (entry.type === "Koreksi peserta" &&
+      /, \d{4}-\d{2}-\d{2}, hadir=true → .*, \d{4}-\d{2}-\d{2}, hadir=false$/s.test(entry.detail)) {
+      const ids = [...entry.detail.matchAll(/: /g)]
+        .map(({ index }) => entry.detail.slice(0, index))
+        .filter((id) => knownIds.has(id));
+      if (ids.length === 1) reasons.set(ids[0], entry.reason);
+    }
+  }
+  return reasons;
+}
 export async function exportResults(state: State) {
   const Excel = await excel(),
     workbook = new Excel.Workbook();
@@ -173,6 +212,82 @@ export async function exportResults(state: State) {
       c.width = 28;
     });
   });
+  const receipts = workbook.addWorksheet("Tanda terima", {
+    pageSetup: {
+      paperSize: 9, // A4
+      orientation: "landscape",
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      printTitlesRow: "1:1",
+    },
+  });
+  const jakartaTime = new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  const receiptColumns = [
+    { header: "Nama", width: 30 },
+    { header: "ID", width: 18 },
+    { header: "Hadiah", width: 30 },
+    { header: "Waktu menang (WIB)", width: 24 },
+    { header: "Status diambil", width: 19 },
+    { header: "Tanda tangan", width: 26 },
+  ];
+  receipts.columns = receiptColumns;
+  receipts.getRow(1).height = 24;
+  receipts.getRow(1).font = { bold: true };
+  for (const award of activeAwards(state)) {
+    const awardDetails = [award.personName, award.personId, award.giftName];
+    const row = receipts.addRow([
+      ...awardDetails,
+      jakartaTime.format(new Date(award.at)),
+      award.pickedUpAt ? "Sudah diambil" : "Belum diambil",
+      null,
+    ]);
+    // Allow wrapped names, IDs, and gifts while leaving room for a signature.
+    const lines = awardDetails.map((value, index) =>
+      value.split(/\r?\n/).reduce((count, line) =>
+        count + Math.max(1, Math.ceil(line.length / (receiptColumns[index].width * 0.6))),
+      0),
+    );
+    row.height = Math.min(409, Math.max(34, 16 * Math.max(...lines) + 4));
+  }
+  receipts.eachRow((row) => {
+    row.eachCell({ includeEmpty: true }, (cell) => {
+      cell.alignment = { vertical: "middle", wrapText: true };
+      cell.border = {
+        top: { style: "thin" },
+        bottom: { style: "thin" },
+        left: { style: "thin" },
+        right: { style: "thin" },
+      };
+    });
+  });
+  const attendance = workbook.addWorksheet("Tidak hadir & nonaktif");
+  attendance.columns = [
+    { header: "Nama", width: 32 },
+    { header: "ID", width: 22 },
+    { header: "Status", width: 18 },
+    { header: "Alasan", width: 60 },
+  ];
+  attendance.getRow(1).font = { bold: true };
+  attendance.getColumn(4).alignment = { wrapText: true };
+  const oldReasons = legacyAbsenceReasons(state);
+  for (const person of state.people) {
+    if (!hasAttendanceException(person)) continue;
+    attendance.addRow([
+      person.name,
+      person.id,
+      person.inactiveReason ? "Nonaktif" : "Tidak hadir",
+      person.inactiveReason || person.absenceReason || oldReasons.get(person.id) || "",
+    ]);
+  }
   download(
     (await workbook.xlsx.writeBuffer()) as BlobPart,
     `hasil-doorprize-${state.date}.xlsx`,

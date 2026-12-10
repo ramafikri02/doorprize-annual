@@ -4,6 +4,7 @@ export type Person = {
   name: string;
   joined: string;
   present: boolean;
+  absenceReason?: string;
   inactiveReason?: string;
 };
 export type PeopleImportMode = "add" | "upsert" | "replace";
@@ -24,6 +25,7 @@ export type Award = {
   unitId: string;
   giftName: string;
   at: string;
+  pickedUpAt?: string;
   voidedAt?: string;
   voidReason?: string;
 };
@@ -34,6 +36,10 @@ export type Audit = {
   detail: string;
   reason?: string;
 };
+export const pickupEvents = {
+  recorded: "Hadiah diambil",
+  undone: "Pengambilan dibatalkan",
+} as const;
 export type Phase =
   | "idle"
   | "gift-spinning"
@@ -135,6 +141,8 @@ export type Action =
   | { type: "settle" }
   | { type: "call" }
   | { type: "confirm" }
+  | { type: "pickup"; id: string }
+  | { type: "undo-pickup"; id: string; reason: string }
   | { type: "celebrate" }
   | { type: "recap"; open: boolean }
   | { type: "sound"; enabled: boolean }
@@ -199,6 +207,8 @@ export function canToggleRecap(status: State["status"], phase: Phase) {
   return status === "live" && (phase === "idle" || phase === "confirmed");
 }
 export const activeAwards = (s: State) => s.awards.filter((a) => !a.voidedAt);
+export const hasAttendanceException = (person: Person) =>
+  !person.present || !!person.inactiveReason;
 export function bulkPeopleTargets(s: State, ids: readonly string[]) {
   const selected = new Set(ids);
   const winners = new Set(activeAwards(s).map((award) => award.personId));
@@ -265,6 +275,11 @@ export function validatePeople(rows: Person[], date: string) {
     assert(
       !p.inactiveReason || typeof p.inactiveReason === "string",
       "Alasan nonaktif tidak valid.",
+    );
+    assert(
+      p.absenceReason === undefined ||
+        (!p.present && typeof p.absenceReason === "string" && p.absenceReason.trim()),
+      "Alasan tidak hadir tidak valid.",
     );
   }
   validatePeopleCount(rows.length);
@@ -411,6 +426,12 @@ export function applyAction(
     assert(r && r.trim().length >= 5, "Tuliskan alasan minimal 5 karakter.");
     return r.trim();
   };
+  const setAttendance = (person: Person, present: boolean, explanation?: string) => {
+    if (person.present === present) return;
+    person.present = present;
+    if (!present && explanation) person.absenceReason = explanation;
+    else delete person.absenceReason;
+  };
   const reopenIfReady = () => {
     if (
       s.status === "finished" &&
@@ -463,30 +484,40 @@ export function applyAction(
       break;
     case "people": {
       const byId = new Map(s.people.map((p) => [p.id, p]));
+      const rows = action.rows.map(({ absenceReason, ...person }) => person);
+      let explanation: string | undefined;
       if (s.status !== "setup") {
         quiet();
-        reason(action.reason);
+        explanation = reason(action.reason);
         assert(
-          action.rows.every((p) => byId.has(p.id)),
+          rows.every((p) => byId.has(p.id)),
           "Peserta baru tidak dapat ditambahkan setelah acara dimulai.",
         );
       }
-      validatePeople(action.rows, s.date);
+      validatePeople(rows, s.date);
       const winners = new Set(activeAwards(s).map((award) => award.personId));
       let checkedIn = false;
-      for (const p of action.rows) {
+      for (const p of rows) {
         const old = byId.get(p.id);
         assert(
           !winners.has(p.id) || old?.present === p.present,
           "Status hadir peserta yang sudah menang tidak dapat diubah.",
         );
         if (old && !old.present && p.present && !old.inactiveReason) checkedIn = true;
-        byId.set(p.id, {
+        const updated = {
           ...p,
           ...(old?.inactiveReason
             ? { inactiveReason: old.inactiveReason }
             : {}),
-        });
+          ...(old?.absenceReason
+            ? { absenceReason: old.absenceReason }
+            : {}),
+        };
+        if (old) {
+          updated.present = old.present;
+          setAttendance(updated, p.present, explanation);
+        }
+        byId.set(p.id, updated);
         if (s.status !== "setup")
           log(
             "Koreksi peserta",
@@ -650,6 +681,25 @@ export function applyAction(
       );
       break;
     }
+    case "pickup":
+    case "undo-pickup": {
+      const award = s.awards.find((a) => a.id === action.id && !a.voidedAt);
+      assert(award, "Kemenangan tidak ditemukan atau sudah dibatalkan.");
+      const detail = `${award.personName} (${award.personId}) — ${award.giftName}.`;
+      if (action.type === "undo-pickup") {
+        quiet();
+        if (!award.pickedUpAt) return source;
+        const explanation = reason(action.reason);
+        delete award.pickedUpAt;
+        log(pickupEvents.undone, detail, explanation);
+      } else {
+        if (award.pickedUpAt) return source;
+        award.pickedUpAt = stamp;
+        log(pickupEvents.recorded, detail);
+      }
+      s.revision++;
+      return s;
+    }
     case "celebrate": {
       live();
       assert(
@@ -746,7 +796,7 @@ export function applyAction(
       const explanation = s.status === "setup" ? undefined : reason(action.reason);
       const targets = bulkPeopleTargets(s, action.ids);
       if (!targets.length) return source;
-      for (const person of targets) person.present = action.present;
+      for (const person of targets) setAttendance(person, action.present, explanation);
       if (explanation) {
         const status = action.present ? "hadir" : "tidak hadir";
         log(
@@ -779,16 +829,17 @@ export function applyAction(
           "Aktifkan kembali peserta yang nonaktif terlebih dahulu.",
         );
         assert(typeof action.present === "boolean", "Status hadir tidak valid.");
+        const explanation = s.status === "setup" ? undefined : reason(action.reason);
         if (s.status !== "setup") {
           const before = person.present ? "Hadir" : "Tidak hadir";
           const after = action.present ? "Hadir" : "Tidak hadir";
           log(
             "Perubahan kehadiran",
             `${participant}: ${before} → ${after}`,
-            reason(action.reason),
+            explanation,
           );
         }
-        person.present = action.present;
+        setAttendance(person, action.present, explanation);
       }
       reopenIfReady();
       break;
@@ -899,7 +950,9 @@ export function parseBackup(text: string): State {
         units.has(a.unitId) &&
         typeof a.personName === "string" &&
         typeof a.giftName === "string" &&
-        !isNaN(Date.parse(a.at)),
+        !isNaN(Date.parse(a.at)) &&
+        (a.pickedUpAt === undefined ||
+          (typeof a.pickedUpAt === "string" && Number.isFinite(Date.parse(a.pickedUpAt)))),
       "Data kemenangan cadangan tidak valid.",
     );
     awardIds.add(a.id);
