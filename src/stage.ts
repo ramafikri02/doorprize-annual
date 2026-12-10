@@ -73,6 +73,15 @@ function confetti(at: number | undefined, now: number) {
   ).join("");
   return `<div class="confetti" aria-hidden="true" style="--effect-age:-${age}ms">${pieces}</div>`;
 }
+function recapHTML(winners: PublicState["winners"]) {
+  if (!winners.length) return "<p>Belum ada pemenang.</p>";
+  return `<div class="recap-viewport"><ol class="recap-list" role="list" aria-label="Daftar pemenang">${winners
+    .map(
+      ({ personName, giftName }) =>
+        `<li><strong>${esc(personName)}</strong><span>${esc(giftName)}</span></li>`,
+    )
+    .join("")}</ol></div>`;
+}
 export function stageHTML(
   p: PublicState | undefined,
   compact = false,
@@ -82,7 +91,8 @@ export function stageHTML(
     return '<section class="stage"><div class="stage-center"><span class="stage-kicker">SPIN · ANNUAL MEETING</span><h1>Menunggu panitia</h1><p>Layar acara siap terhubung.</p></div></section>';
   const scene = stageScene(p, now),
     candidate = scene === "candidate",
-    winner = scene === "winner";
+    winner = scene === "winner",
+    recap = scene === "recap" || scene === "ended";
   const nameAge = effectAge(p.endsAt, now);
   const spotlight = candidate || winner
     ? `<div class="spotlight-beam ${candidate && nameAge < SPOTLIGHT_MS ? "is-spotlighting" : ""}" aria-hidden="true" style="--effect-age:-${Math.min(nameAge, SPOTLIGHT_MS)}ms"></div>`
@@ -90,12 +100,15 @@ export function stageHTML(
   let content = "";
   if (scene === "waiting")
     content = `${brandMark(p.branding, true)}<span class="stage-kicker">DOORPRIZE</span><h1>Sebentar lagi dimulai</h1><p>Mari rayakan kebersamaan kita.</p>`;
-  else if (scene === "ended")
-    content = `${brandMark(p.branding, true)}<span class="stage-kicker">TERIMA KASIH</span><h1>Sampai jumpa!</h1><p>Selamat untuk para pemenang.</p>`;
-  else if (scene === "gift-reveal") content = giftReveal(p, now);
+  else if (recap) {
+    const heading = scene === "ended"
+      ? `<div class="recap-closing">${brandMark(p.branding, true)}<h1>Sampai jumpa!</h1></div><h2>Rekap pemenang</h2>`
+      : "<h1>Rekap pemenang</h1>";
+    content = heading + recapHTML(p.winners ?? []);
+  } else if (scene === "gift-reveal") content = giftReveal(p, now);
   else if (candidate || winner)
     content = `<div class="winner-reveal ${candidate && nameAge < SPOTLIGHT_MS ? "is-spotlighting" : ""}" style="--effect-age:-${Math.min(nameAge, SPOTLIGHT_MS)}ms"><div class="winner-mark">${icon(winner ? "party-popper" : "sparkles")}</div><span class="stage-kicker">${winner ? "SELAMAT UNTUK" : "NAMA TERPILIH"}</span><h1 class="winner-name">${esc(p.winner)}</h1><div class="winner-gift">${esc(p.gift?.name)}</div>${candidate ? '<p class="candidate-invitation">Silakan menuju panggung</p>' : ""}</div>`;
   else
     content = `${scene === "name-wheel" ? `<div class="stage-prize-chip">${icon("gift")}<span>${esc(p.gift?.name)}</span></div>` : ""}<span class="stage-kicker">${scene === "gift-wheel" ? "DOORPRIZE" : "SAATNYA MENCARI PEMENANG"}</span><h1>${scene === "gift-wheel" ? "Hadiah berikutnya" : "Siapa yang beruntung?"}</h1>${wheel(p, now)}`;
-  return `<section class="stage ${compact ? "stage-compact" : ""} scene-${scene}" aria-label="Layar acara" data-scene="${scene}">${spotlight}${winner ? confetti(p.celebration?.at, now) : ""}<div class="stage-header"><strong>${esc(p.title)} · ${esc(p.year)}</strong><span>A moment to celebrate</span></div><div class="stage-center">${content}</div><div class="stage-footer"><span>${winner ? "Selamat menikmati hadiahnya" : candidate ? "Kami tunggu di panggung" : "Rayakan kebersamaan kita"}</span><span>DOORPRIZE</span></div></section>`;
+  return `<section class="stage ${compact ? "stage-compact" : ""} scene-${scene}${recap ? " stage-with-recap" : ""}" aria-label="Layar acara" data-scene="${scene}">${spotlight}${winner ? confetti(p.celebration?.at, now) : ""}<div class="stage-header"><strong>${esc(p.title)} · ${esc(p.year)}</strong><span>A moment to celebrate</span></div><div class="stage-center">${content}</div><div class="stage-footer"><span>${winner ? "Selamat menikmati hadiahnya" : candidate ? "Kami tunggu di panggung" : "Rayakan kebersamaan kita"}</span><span>DOORPRIZE</span></div></section>`;
 }

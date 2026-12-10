@@ -1557,3 +1557,88 @@ html:fullscreen body.projector .projector-tools:focus-within {
 td:first-child {
   min-width: 140px;
 }
+
+.projector .stage-with-recap {
+  height: 100dvh;
+  min-height: 100dvh;
+}
+.stage-compact.stage-with-recap {
+  height: 430px;
+}
+.stage-with-recap .stage-center {
+  min-height: 0;
+}
+.projector .stage-with-recap .stage-center {
+  padding: 16px 0 76px;
+}
+.recap-closing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  max-width: 100%;
+}
+.recap-closing .stage-emblem {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  margin: 0;
+  font-size: 24px;
+}
+.recap-closing h1,
+.stage-with-recap h2 {
+  margin: 0;
+}
+.stage-with-recap h2 {
+  color: var(--gold);
+  font-size: clamp(17px, 2vw, 25px);
+  font-weight: 500;
+}
+.recap-viewport {
+  min-height: 0;
+  width: min(100%, 1200px);
+  overflow: clip;
+}
+.recap-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 252px), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+.recap-list li {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  padding: 10px 14px;
+  border: 1px solid #354254;
+  border-radius: 8px;
+  background: #17283c;
+  overflow-wrap: anywhere;
+}
+.recap-list strong {
+  font-size: clamp(16px, 1.6vw, 24px);
+}
+.recap-list span {
+  color: #efd396;
+  font-size: clamp(14px, 1.25vw, 19px);
+}
+.stage-compact .recap-list strong,
+.stage-compact .recap-list span {
+  font-size: 13px;
+}
+button[data-action="recap"][aria-pressed="true"],
+.projector-tools #projector-recap[aria-pressed="true"] {
+  border-color: var(--gold);
+}
+@media (max-width: 600px) {
+  .projector #app:has(.stage-with-recap) .projector-tools {
+    left: 16px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+}

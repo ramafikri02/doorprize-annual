@@ -1,15 +1,20 @@
 import { CELEBRATION_MS, effectAge, GIFT_REVEAL_MS } from "./effects";
-import type { Action } from "./model";
+import { canToggleRecap, type Action } from "./model";
 import { icon } from "./stage";
 import type { PublicState } from "./store";
 
 type StepState = Pick<
   PublicState,
-  "status" | "phase" | "activePeopleCount" | "endsAt" | "celebration"
+  | "status"
+  | "phase"
+  | "activePeopleCount"
+  | "endsAt"
+  | "celebration"
+  | "recapOpen"
 >;
 
 export function projectorStep(data: StepState | undefined, now: number) {
-  if (data?.status !== "live") return;
+  if (data?.status !== "live" || data.recapOpen) return;
 
   switch (data.phase) {
     case "idle":
@@ -56,12 +61,18 @@ export function bindProjectorControls(
 ) {
   const box = app.querySelector<HTMLElement>("#projector-controls")!;
   const timer = app.querySelector<HTMLOutputElement>("#projector-call-timer")!;
+  const recap = app.querySelector<HTMLButtonElement>("#projector-recap")!;
   const hint = app.querySelector<HTMLElement>("#projector-shortcut")!;
   let data: PublicState | undefined;
   let lastControlsKey = "";
 
   app.addEventListener("click", (event) => {
     if (dialog.open || !(event.target instanceof Element)) return;
+    if (event.target.closest("#projector-recap")) {
+      if (data && canToggleRecap(data.status, data.phase))
+        commit({ type: "recap", open: !data.recapOpen });
+      return;
+    }
     const step = projectorStep(data, Date.now());
     if (!step) return;
 
@@ -92,6 +103,7 @@ export function bindProjectorControls(
       event.defaultPrevented ||
       !["Space", "Enter"].includes(event.code) ||
       !(event.target instanceof Element) ||
+      event.target === recap ||
       event.target.closest("input, textarea, select, [contenteditable]")
     )
       return;
@@ -110,6 +122,11 @@ export function bindProjectorControls(
   });
 
   return (projection: PublicState | undefined, now: number) => {
+    if (data !== projection) {
+      recap.hidden =
+        !projection || !canToggleRecap(projection.status, projection.phase);
+      recap.setAttribute("aria-pressed", String(!!projection?.recapOpen));
+    }
     data = projection;
     const step = projectorStep(data, now);
     const callEndsAt = step?.type === "confirm" ? data?.callEndsAt : undefined;

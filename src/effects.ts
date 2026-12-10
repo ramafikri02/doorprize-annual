@@ -8,6 +8,7 @@ export const CELEBRATION_MS = 3200;
 export type StageScene =
   | "waiting"
   | "ended"
+  | "recap"
   | "gift-wheel"
   | "gift-reveal"
   | "name-wheel"
@@ -18,6 +19,7 @@ export type StageScene =
 export function stageScene(p: PublicState, now = Date.now()): StageScene {
   if (p.status === "setup") return "waiting";
   if (p.status === "finished") return "ended";
+  if (p.recapOpen) return "recap";
   if (p.phase === "confirmed") return "winner";
   if (
     p.phase === "candidate" ||
@@ -37,10 +39,13 @@ export function effectAge(at: number | undefined, now = Date.now()): number {
 /** UI invalidation deliberately excludes sound and MC timer updates. */
 export function stageKey(p: PublicState | undefined, now = Date.now()): string {
   if (!p) return "waiting";
+  const scene = stageScene(p, now);
+  if (scene === "recap" || scene === "ended")
+    return JSON.stringify([p.eventId, scene, p.title, p.year, p.winners, p.branding]);
   return [
     p.eventId,
     p.roundId,
-    stageScene(p, now),
+    scene,
     p.title,
     p.year,
     p.endsAt,

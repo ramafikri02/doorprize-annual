@@ -30,6 +30,7 @@ import {
   activeAwards,
   activePeople,
   assert,
+  canToggleRecap,
   category,
   defaultBranding,
   initialState,
@@ -67,6 +68,7 @@ import { brandMark, esc, icon, stageHTML } from "./stage";
 import { stageKey, stageScene } from "./effects";
 import { ProjectorAudio } from "./audio";
 import { bindProjectorControls, callTimer } from "./projector-controls";
+import { scrollRecap } from "./recap-scroll";
 import "./styles.css";
 import "./effects.css";
 import "@fontsource/dm-sans/latin-400.css";
@@ -317,7 +319,10 @@ function drawView() {
   const noSpin =
     !activeCount && (action === "spin-gift" || action === "spin-name");
   const latest = activeAwards(state).at(-1);
-  return `<div class="statline"><span><strong>${activeCount}</strong> peserta aktif</span><span><strong>${remainingUnits(state).length}</strong> unit tersisa</span><span><strong>${activeAwards(state).length}</strong> pemenang</span></div><div class="draw-grid"><div class="stage-preview"><div class="preview-label"><span>PRATINJAU LAYAR ACARA</span><span>Tampilan publik</span></div>${stageHTML(publicState(state), true)}</div><section class="panel draw-control"><div class="steps"><span class="${["idle", "gift-spinning"].includes(r.phase) ? "on" : ""}">1 Hadiah</span><span class="${["gift-ready", "name-spinning"].includes(r.phase) ? "on" : ""}">2 Nama</span><span class="${pending || confirmed ? "on" : ""}">3 Konfirmasi</span></div><div><span class="overline">${ended ? "ACARA SELESAI" : confirmed ? "KEMENANGAN DICATAT" : pending ? "MENUNGGU KONFIRMASI" : "PUTARAN " + (state.awards.length + 1)}</span><h3 class="control-value">${ended ? "Terima kasih!" : pending || confirmed ? esc(candidate?.name) : r.phase === "gift-spinning" ? "Hadiah sedang diundi" : unit ? esc(unit.name) : "Belum ada hadiah"}</h3>${pending || confirmed ? `<p>${esc(candidate?.id)} · ${esc(unit?.name)}</p>` : ""}</div>${ended ? `<div class="notice">${!remainingUnits(state).length ? "Seluruh hadiah telah dibagikan." : "Peserta aktif sudah habis. Hadiah tersisa tetap tercatat."}</div>${btn("Lihat hasil", "go-history")}` : confirmed ? '<div class="notice success">Peserta keluar dari undian. Satu unit hadiah sudah dibagikan.</div>' : "<p>Siapkan putaran, lalu konfirmasikan pemenang setelah hadir di panggung.</p>"}<div class="draw-actions">${pending ? `<div class="timer-panel"><span>Panggilan MC · maksimal 3 kali</span><strong id="call-timer">${callTimer(r.callEndsAt)}</strong></div>${btn(r.callEndsAt ? "Ulangi timer 60 detik" : "Mulai timer 60 detik", "call")}` : ""}${btn(spinning ? icon("loader-circle") + label : label, action, "primary block", ended || spinning || noSpin)}${confirmed && !ended ? btn(icon("party-popper") + " Rayakan lagi", "celebrate", "celebrate-button") : ""}${pending ? `${btn("Tidak hadir, undi ulang", "absent", "danger")}<small>Peserta dikeluarkan; hadiah tetap sama.</small>` : ""}</div></section></div><div class="recent"><span>HASIL TERAKHIR</span><strong>${latest ? esc(latest.personName + " · " + latest.giftName) : "Belum ada kemenangan dikonfirmasi"}</strong></div>`;
+  const recapButton = canToggleRecap(state.status, r.phase)
+    ? `<button type="button" data-action="recap" aria-pressed="${!!state.recapOpen}">Rekap pemenang</button>`
+    : "";
+  return `<div class="statline"><span><strong>${activeCount}</strong> peserta aktif</span><span><strong>${remainingUnits(state).length}</strong> unit tersisa</span><span><strong>${activeAwards(state).length}</strong> pemenang</span></div><div class="draw-grid"><div class="stage-preview"><div class="preview-label"><span>PRATINJAU LAYAR ACARA</span><span>Tampilan publik</span></div>${stageHTML(publicState(state), true)}</div><section class="panel draw-control"><div class="steps"><span class="${["idle", "gift-spinning"].includes(r.phase) ? "on" : ""}">1 Hadiah</span><span class="${["gift-ready", "name-spinning"].includes(r.phase) ? "on" : ""}">2 Nama</span><span class="${pending || confirmed ? "on" : ""}">3 Konfirmasi</span></div><div><span class="overline">${ended ? "ACARA SELESAI" : confirmed ? "KEMENANGAN DICATAT" : pending ? "MENUNGGU KONFIRMASI" : "PUTARAN " + (state.awards.length + 1)}</span><h3 class="control-value">${ended ? "Terima kasih!" : pending || confirmed ? esc(candidate?.name) : r.phase === "gift-spinning" ? "Hadiah sedang diundi" : unit ? esc(unit.name) : "Belum ada hadiah"}</h3>${pending || confirmed ? `<p>${esc(candidate?.id)} · ${esc(unit?.name)}</p>` : ""}</div>${ended ? `<div class="notice">${!remainingUnits(state).length ? "Seluruh hadiah telah dibagikan." : "Peserta aktif sudah habis. Hadiah tersisa tetap tercatat."}</div>${btn("Lihat hasil", "go-history")}` : confirmed ? '<div class="notice success">Peserta keluar dari undian. Satu unit hadiah sudah dibagikan.</div>' : "<p>Siapkan putaran, lalu konfirmasikan pemenang setelah hadir di panggung.</p>"}<div class="draw-actions">${pending ? `<div class="timer-panel"><span>Panggilan MC · maksimal 3 kali</span><strong id="call-timer">${callTimer(r.callEndsAt)}</strong></div>${btn(r.callEndsAt ? "Ulangi timer 60 detik" : "Mulai timer 60 detik", "call")}` : ""}${btn(spinning ? icon("loader-circle") + label : label, action, "primary block", ended || spinning || noSpin)}${recapButton}${confirmed && !ended && !state.recapOpen ? btn(icon("party-popper") + " Rayakan lagi", "celebrate", "celebrate-button") : ""}${pending ? `${btn("Tidak hadir, undi ulang", "absent", "danger")}<small>Peserta dikeluarkan; hadiah tetap sama.</small>` : ""}</div></section></div><div class="recent"><span>HASIL TERAKHIR</span><strong>${latest ? esc(latest.personName + " · " + latest.giftName) : "Belum ada kemenangan dikonfirmasi"}</strong></div>`;
 }
 function peopleView() {
   const live = state.status !== "setup",
@@ -507,6 +512,11 @@ function editCategory(id: string) {
 function soundControls() {
   return `<div class="sound-control"><button type="button" data-action="toggle-sound" aria-pressed="${!!state.soundEnabled}">${icon(state.soundEnabled ? "volume-2" : "volume-x")}Suara ${state.soundEnabled ? "aktif" : "nonaktif"}</button>${state.soundEnabled ? "<small>Siapkan audio sekali di jendela proyektor.</small>" : ""}</div>`;
 }
+let stopRecapScroll: (() => void) | undefined;
+function updateRecapScroll() {
+  stopRecapScroll?.();
+  stopRecapScroll = scrollRecap(app);
+}
 function render() {
   if (projector) return;
   const navItems: [Screen, string, string][] = [
@@ -557,6 +567,7 @@ function render() {
       if (position !== null) next.setSelectionRange(position, position);
     });
   bindPrivateSettings();
+  updateRecapScroll();
   enhance();
   if (screen === "settings" && !settingsUnlocked && !dialog.open)
     openSettingsGate();
@@ -681,6 +692,10 @@ app.addEventListener("click", (event) => {
     (!settingsUnlocked || screen !== "settings")
   ) {
     navigate("settings");
+    return;
+  }
+  if (action === "recap") {
+    void safe(() => commit({ type: "recap", open: !state.recapOpen }));
     return;
   }
   if (action === "toggle-sound") {
@@ -977,6 +992,7 @@ document.addEventListener("keydown", (event) => {
   if (
     projector ||
     screen !== "draw" ||
+    state?.recapOpen ||
     dialog.open ||
     event.defaultPrevented ||
     event.code !== "Space" ||
@@ -1035,6 +1051,7 @@ function updateProjection(now = Date.now()) {
         false,
         now,
       );
+      updateRecapScroll();
       enhance();
     }
   }
@@ -1097,7 +1114,7 @@ function projectorAbsent() {
   );
 }
 function mountProjector() {
-  app.innerHTML = `<div id="projector-stage"></div><output id="projector-call-timer" role="timer" hidden></output><div class="projector-tools"><div id="projector-controls"></div><span id="projector-shortcut" hidden>atau klik layar / Spasi</span><button id="enable-projector-audio">${icon("volume-2")} Siapkan audio</button><span id="projector-audio-status"></span><button id="fullscreen">${icon("maximize")} Layar penuh</button></div>`;
+  app.innerHTML = `<div id="projector-stage"></div><output id="projector-call-timer" role="timer" hidden></output><div class="projector-tools"><div id="projector-controls"></div><button type="button" id="projector-recap" aria-pressed="false" hidden>Rekap pemenang</button><span id="projector-shortcut" hidden>atau klik layar / Spasi</span><button id="enable-projector-audio">${icon("volume-2")} Siapkan audio</button><span id="projector-audio-status"></span><button id="fullscreen">${icon("maximize")} Layar penuh</button></div>`;
   updateProjectorControls = bindProjectorControls(
     app,
     dialog,

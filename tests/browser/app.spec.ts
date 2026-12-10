@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { initialState, type State } from "../../src/model";
 async function sample(page: Page) {
   await page.goto("/");
   await page
@@ -275,4 +276,114 @@ test("Space runs the admin draw action and leaves an open dialog alone", async (
   await page.getByRole("heading", { name: "Jalankan undian" }).click();
   await page.keyboard.press("Space");
   await expect(page.getByRole("button", { name: "Putaran berikutnya" })).toBeVisible();
+});
+
+test("admin and projector toggle a shared recap between rounds", async ({
+  page,
+  context,
+}) => {
+  await sample(page);
+  const first = await context.newPage();
+  const second = await context.newPage();
+  await Promise.all([first.goto("/projector"), second.goto("/projector")]);
+
+  const recap = (view: Page) => view.getByRole("button", { name: "Rekap pemenang" });
+  const heading = (view: Page) => view.getByRole("heading", { name: "Rekap pemenang" });
+  await recap(page).click();
+  await expect(heading(first)).toBeVisible();
+  await expect(heading(second)).toBeVisible();
+
+  await first.getByRole("region", { name: "Layar acara" }).click();
+  await first.keyboard.press("Space");
+  await first.keyboard.press("Enter");
+  await first.reload();
+  await expect(recap(first)).toHaveAttribute("aria-pressed", "true");
+  await expect(first.getByText("Belum ada pemenang.")).toBeVisible();
+
+  await recap(first).click();
+  await expect(heading(second)).toBeHidden();
+  await expect(recap(page)).toHaveAttribute("aria-pressed", "false");
+  await first.getByRole("button", { name: "Spin hadiah" }).click();
+  await expect(recap(first)).toBeHidden();
+  await expect(recap(page)).toBeHidden();
+  await first.getByRole("button", { name: "Spin nama" }).click();
+  const confirm = first.getByRole("button", { name: "Konfirmasi pemenang" });
+  await expect(confirm).toBeVisible();
+  await expect(recap(first)).toBeHidden();
+  const winner = await first.locator(".winner-name").innerText();
+  const gift = await first.locator(".winner-gift").innerText();
+  await confirm.click();
+  await expect(recap(first)).toBeVisible();
+  await expect(first.getByText("atau klik layar / Spasi")).toBeHidden();
+  await recap(first).press("Enter");
+  const winners = second.getByRole("list", { name: "Daftar pemenang" });
+  await expect(winners.getByRole("listitem")).toHaveCount(1);
+  await expect(winners.getByText(winner, { exact: true })).toBeVisible();
+  await expect(winners.getByText(gift, { exact: true })).toBeVisible();
+  await expect(winners).not.toContainText(/EMP-|Kategori|Masa kerja/);
+});
+
+test("closing screen automatically shows and scrolls a long recap", async ({
+  page,
+  context,
+}) => {
+  const date = "2026-11-05";
+  const people = Array.from({ length: 90 }, (_, i) => ({
+    id: `Private-${i + 1}`,
+    name: `Pemenang ${i + 1}`,
+    joined: "2020-01-01",
+    present: true,
+  }));
+  const state: State = {
+    ...initialState(),
+    date,
+    status: "finished",
+    people,
+    gifts: [{ id: "voucher", name: "Voucher", quantity: 90, minYears: 0 }],
+    awards: people.map((person, i) => ({
+      id: `award-${i + 1}`,
+      personId: person.id,
+      personName: person.name,
+      unitId: `voucher:${i + 1}`,
+      giftName: "Voucher",
+      at: `${date}T08:00:00.000Z`,
+      ...(i === 1
+        ? { voidedAt: `${date}T09:00:00.000Z`, voidReason: "Hasil dibatalkan" }
+        : {}),
+    })),
+  };
+  await page.goto("/#backup");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Pulihkan cadangan" }).click();
+  await (await chooser).setFiles({
+    name: "cadangan-lama.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(state)),
+  });
+  await page.getByRole("button", { name: "Pulihkan sesi" }).click();
+  await expect(page.getByText("Undian selesai")).toBeVisible();
+
+  const stage = await context.newPage();
+  await stage.goto("/projector");
+  await expect(stage.getByRole("heading", { name: "Sampai jumpa!" })).toBeVisible();
+  const winners = stage.getByRole("list", { name: "Daftar pemenang" });
+  const rows = winners.getByRole("listitem");
+  await expect(rows).toHaveCount(89);
+  await expect(rows.nth(0)).toContainText("Pemenang 1");
+  await expect(rows.nth(1)).toContainText("Pemenang 3");
+  await expect(rows.last()).toContainText("Pemenang 90");
+  await expect(winners.getByText("Pemenang 2", { exact: true })).toHaveCount(0);
+  await expect(winners).not.toContainText("Private-");
+  const originalY = await rows.first().evaluate((row) => row.getBoundingClientRect().top);
+  await expect
+    .poll(() => rows.first().evaluate((row) => row.getBoundingClientRect().top))
+    .toBeLessThan(originalY - 12);
+
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    await stage.setViewportSize({ width, height });
+    expect(await stage.evaluate(() => ({
+      width: document.documentElement.scrollWidth,
+      height: document.documentElement.scrollHeight,
+    }))).toEqual({ width, height });
+  }
 });

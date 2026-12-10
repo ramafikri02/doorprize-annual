@@ -322,3 +322,60 @@ test("random complete sessions preserve one prize per person and no double-used 
     parseBackup(JSON.stringify(s));
   }
 });
+
+test("recap can be toggled between rounds and closes when a draw resumes", () => {
+  const open = { type: "recap", open: true } as const;
+  assert.throws(() => act(fixture(), open), /antara putaran/);
+
+  const idle = act(start(), open);
+  assert.equal(idle.recapOpen, true);
+  assert.equal(parseBackup(JSON.stringify(idle)).recapOpen, true);
+  assert.equal(act(idle, { type: "recap", open: false }).recapOpen, false);
+
+  const giftSpin = act(idle, { type: "spin-gift" });
+  assert.ok(!giftSpin.recapOpen);
+  const gift = act(giftSpin, { type: "settle" });
+  const nameSpin = act(gift, { type: "spin-name" });
+  const pending = act(nameSpin, { type: "settle" });
+  for (const state of [giftSpin, gift, nameSpin, pending]) {
+    assert.throws(() => act(state, open), /antara putaran/);
+  }
+
+  const confirmed = act(act(pending, { type: "confirm" }), open);
+  assert.equal(confirmed.recapOpen, true);
+  assert.ok(!act(confirmed, { type: "next" }).recapOpen);
+  assert.ok(!act(confirmed, { type: "reset-draw" }).recapOpen);
+});
+
+test("public recap lists only valid winners and gifts in confirmation order", () => {
+  let s = award(start());
+  s = award(act(s, { type: "next" }));
+  s = award(act(s, { type: "next" }));
+  s = act(s, {
+    type: "void",
+    id: s.awards[1].id,
+    reason: "Konfirmasi pemenang kedua dibatalkan",
+    exclude: false,
+  });
+  const projected = publicState(act(s, { type: "recap", open: true }));
+  assert.equal(projected.recapOpen, true);
+  assert.deepEqual(projected.winners, [
+    { personName: "Senior A", giftName: "Rice cooker" },
+    { personName: "Senior C", giftName: "TV" },
+  ]);
+  const json = JSON.stringify(projected);
+  for (const key of ["personId", "unitId", "voidedAt", "voidReason", "joined", "minYears"])
+    assert.ok(!json.includes(`"${key}"`));
+  for (const person of s.people)
+    assert.ok(!json.includes(`"${person.id}"`));
+});
+
+test("public wheels select the correct entry using positions without private IDs", () => {
+  const giftSpin = act(start(), { type: "spin-gift" }, 1);
+  const nameSpin = act(act(giftSpin, { type: "settle" }), { type: "spin-name" }, 1);
+  for (const [round, label] of [[giftSpin, "TV"], [nameSpin, "Senior B"]] as const) {
+    const projected = publicState(round);
+    assert.equal(projected.entries.find((entry) => entry.id === projected.targetId)?.label, label);
+    assert.notEqual(projected.targetId, round.round.personId ?? round.round.unit?.unitId);
+  }
+});

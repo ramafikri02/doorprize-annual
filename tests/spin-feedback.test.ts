@@ -5,6 +5,7 @@ import { stageHTML } from "../src/stage";
 import type { PublicState } from "../src/store";
 const base: PublicState = {
   activePeopleCount: 2,
+  winners: [],
   eventId: "e",
   revision: 1,
   title: "Event",

@@ -1,8 +1,10 @@
 import {
+  activeAwards,
   activePeople,
   applyAction,
-  initialState,
+  canToggleRecap,
   defaultBranding,
+  initialState,
   remainingUnits,
   uid,
   type Action,
@@ -19,6 +21,8 @@ export type PublicState = {
   roundId: string;
   activePeopleCount: number;
   callEndsAt?: number;
+  recapOpen?: boolean;
+  winners: { personName: string; giftName: string }[];
   entries: { id: string; label: string }[];
   targetId?: string;
   endsAt?: number;
@@ -30,6 +34,13 @@ export type PublicState = {
   branding?: State["branding"];
   celebration?: { id: string; at: number };
 };
+function publicWheel(entries: PublicState["entries"], targetId?: string) {
+  const targetIndex = entries.findIndex((entry) => entry.id === targetId);
+  return {
+    entries: entries.map(({ label }, index) => ({ id: String(index), label })),
+    targetId: targetIndex >= 0 ? String(targetIndex) : undefined,
+  };
+}
 export function publicState(s: State): PublicState {
   const r = s.round,
     giftWheel = r.phase === "idle" || r.phase === "gift-spinning";
@@ -47,8 +58,12 @@ export function publicState(s: State): PublicState {
     roundId: r.id,
     activePeopleCount: people.length,
     callEndsAt: r.callEndsAt,
-    entries,
-    targetId: giftWheel ? r.unit?.unitId : r.personId,
+    recapOpen: !!s.recapOpen && canToggleRecap(s.status, r.phase),
+    winners: activeAwards(s).map(({ personName, giftName }) => ({
+      personName,
+      giftName,
+    })),
+    ...publicWheel(entries, giftWheel ? r.unit?.unitId : r.personId),
     endsAt: r.spinEndsAt,
     duration: s.duration,
     gift: r.unit ? { name: r.unit.name } : undefined,
@@ -95,17 +110,25 @@ export async function read<T>(key: string): Promise<T | undefined> {
 let legacyProjection: PublicState | undefined;
 export async function readPublicState(): Promise<PublicState | undefined> {
   const projected = await read<PublicState>("public");
-  if (!projected || projected.activePeopleCount !== undefined) {
+  if (
+    !projected ||
+    (projected.activePeopleCount !== undefined && Array.isArray(projected.winners))
+  ) {
     legacyProjection = undefined;
     return projected;
   }
   if (legacyProjection?.revision === projected.revision) return legacyProjection;
 
-  // Older sessions have a saved projection without operator control data.
+  // Rebuild saved projections created before operator controls or the recap.
   const state = await read<State>("state");
   legacyProjection = state
     ? publicState(state)
-    : { ...projected, activePeopleCount: 0 };
+    : {
+        ...projected,
+        ...publicWheel(projected.entries, projected.targetId),
+        activePeopleCount: projected.activePeopleCount ?? 0,
+        winners: [],
+      };
   return legacyProjection;
 }
 function notify() {

@@ -104,6 +104,7 @@ export type State = {
   date: string;
   duration: number;
   soundEnabled?: boolean;
+  recapOpen?: boolean;
   branding?: Branding;
   status: "setup" | "live" | "finished";
   people: Person[];
@@ -132,6 +133,7 @@ export type Action =
   | { type: "call" }
   | { type: "confirm" }
   | { type: "celebrate" }
+  | { type: "recap"; open: boolean }
   | { type: "sound"; enabled: boolean }
   | { type: "absent"; reason: string }
   | { type: "next" }
@@ -186,6 +188,9 @@ export function yearsAt(joined: string, date: string): number {
   return n;
 }
 export const category = (n: Category) => (n ? `≥${n} tahun` : "Umum");
+export function canToggleRecap(status: State["status"], phase: Phase) {
+  return status === "live" && (phase === "idle" || phase === "confirmed");
+}
 export const activeAwards = (s: State) => s.awards.filter((a) => !a.voidedAt);
 export function activePeople(s: State): Person[] {
   const winners = new Set(activeAwards(s).map((a) => a.personId));
@@ -556,6 +561,13 @@ export function applyAction(
       s.round.celebration = { id: uid(), at: now };
       break;
     }
+    case "recap":
+      assert(
+        canToggleRecap(s.status, s.round.phase),
+        "Rekap pemenang hanya bisa dibuka di antara putaran.",
+      );
+      s.recapOpen = action.open;
+      break;
     case "sound": {
       assert(
         typeof action.enabled === "boolean",
@@ -680,6 +692,11 @@ export function applyAction(
     s.status = "finished";
     log("Acara selesai", "Tidak ada lagi peserta aktif setelah koreksi data.");
   }
+  if (
+    s.recapOpen &&
+    (action.type === "next" || !canToggleRecap(s.status, s.round.phase))
+  )
+    delete s.recapOpen;
   s.revision++;
   return s;
 }
@@ -770,6 +787,12 @@ export function parseBackup(text: string): State {
       Number.isInteger(s.round.absentCount) &&
       s.round.absentCount >= 0,
     "Putaran cadangan tidak valid.",
+  );
+  assert(
+    s.recapOpen === undefined ||
+      (typeof s.recapOpen === "boolean" &&
+        (!s.recapOpen || canToggleRecap(s.status, s.round.phase))),
+    "Tampilan rekap cadangan tidak valid.",
   );
   if (s.round.phase !== "idle") {
     const u = s.round.unit;

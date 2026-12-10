@@ -4,12 +4,12 @@
 
 **Blocked by:** 01 (Kontrol operator)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Tombol "Rekap pemenang" ada di panel panitia dan di pojok proyektor; tombol yang sama menutup rekap
-- [ ] Rekap hanya bisa dibuka di antara putaran, bukan saat spin atau menunggu kandidat
-- [ ] Rekap hanya berisi kemenangan sah (yang dibatalkan tidak tampil), urut dari yang pertama
-- [ ] Daftar panjang tetap terbaca di proyektor (kolom berganda atau bergulir otomatis), tanpa scrollbar manual
-- [ ] Layar penutup menampilkan rekap pemenang
-- [ ] Status buka/tutup rekap ikut tersinkron ke jendela proyektor lain dan bertahan setelah halaman dimuat ulang
-- [ ] Data publik untuk proyektor tetap tidak memuat field privat (diverifikasi oleh test)
+- [x] Tombol "Rekap pemenang" ada di panel panitia dan di pojok proyektor; tombol yang sama menutup rekap
+- [x] Rekap hanya bisa dibuka di antara putaran, bukan saat spin atau menunggu kandidat
+- [x] Rekap hanya berisi kemenangan sah (yang dibatalkan tidak tampil), urut dari yang pertama
+- [x] Daftar panjang tetap terbaca di proyektor (kolom berganda atau bergulir otomatis), tanpa scrollbar manual
+- [x] Layar penutup menampilkan rekap pemenang
+- [x] Status buka/tutup rekap ikut tersinkron ke jendela proyektor lain dan bertahan setelah halaman dimuat ulang
+- [x] Data publik untuk proyektor tetap tidak memuat field privat (diverifikasi oleh test)
